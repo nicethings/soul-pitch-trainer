@@ -1,0 +1,2010 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soul pitch trainer</title>
+<meta name="claude:search" content="A microphone-based singing trainer for pitch accuracy in soul and gospel style. Shows a live pitch trail so you can see movement inside a note, measures your vocal range, and grades runs, riffs and phrases note by note in cents so you can see exactly how far sharp or flat each note landed. Also trains the ear by asking you to sing a named scale degree or sing back a phrase you only heard. Like a vocal tuner crossed with a run and riff practice drill.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Dark-only by deliberate choice: a tuner is read in a dim practice room, and the
+   meter needs to glow. Warm console palette - brass on charcoal, like studio gear -
+   with tuning state carried by hue (green in tune, amber near, red off).
+   Layout: fixed header + tab rail, one scrolling work panel per module. */
+:root{
+  --bg:#141110;
+  --panel:#1e1917;
+  --panel-2:#272120;
+  --panel-3:#312a27;
+  --line:#3a322e;
+  --line-2:#4c423d;
+  --ink:#f4efe8;
+  --ink-2:#d6cabd;
+  --muted:#a2958a;
+  --muted-2:#7d7268;
+  --brass:#e3a33c;
+  --brass-ink:#2a1d08;
+  --good:#5cb98c;
+  --near:#e3a33c;
+  --off:#d8604a;
+  --flat:#6ea8d8;
+  --sharp:#e08a4a;
+  --display:"Bricolage Grotesque","Trebuchet MS",system-ui,sans-serif;
+  --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
+  --r:10px;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);
+  font-size:15px;line-height:1.5;display:flex;flex-direction:column;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3{font-family:var(--display);font-weight:700;text-wrap:balance;margin:0}
+button,select,input{font-family:inherit;font-size:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+
+claude-header{display:flex;align-items:center;gap:10px;height:36px;padding:0 12px;
+  background:var(--panel);border-bottom:1px solid var(--line);font-size:14px;flex:none}
+claude-header .hd-name{font-family:var(--display);font-weight:700;letter-spacing:.01em}
+claude-header .hd-spacer{flex:1}
+claude-header claude-share,claude-header claude-comment{--claude-height:28px;--claude-font-family:var(--body)}
+
+.tabs{display:flex;gap:2px;padding:8px 12px 0;background:var(--panel);
+  border-bottom:1px solid var(--line);overflow-x:auto;flex:none;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{background:none;border:1px solid transparent;border-bottom:none;padding:7px 13px;
+  border-radius:var(--r) var(--r) 0 0;color:var(--muted);cursor:pointer;white-space:nowrap;
+  font-weight:500;margin-bottom:-1px}
+.tab:hover{color:var(--ink-2)}
+.tab[aria-selected="true"]{background:var(--bg);border-color:var(--line);color:var(--ink)}
+
+main{flex:1;min-height:0;overflow-y:auto}
+.wrap{max-width:1040px;margin:0 auto;padding:18px 16px 40px;display:flex;flex-direction:column;gap:16px}
+.lede{color:var(--muted);max-width:66ch;margin:0}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.card>h2{font-size:17px;margin-bottom:4px}
+.card>.sub{color:var(--muted);font-size:13.5px;margin:0 0 14px}
+
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.field>label{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted-2);font-weight:600}
+select,input[type=number],input[type=text]{background:var(--panel-2);border:1px solid var(--line-2);
+  border-radius:7px;padding:7px 9px;min-width:0}
+input[type=range]{accent-color:var(--brass);width:150px}
+
+.btn{background:var(--panel-3);border:1px solid var(--line-2);border-radius:7px;padding:8px 15px;
+  cursor:pointer;font-weight:600;transition:background .12s,border-color .12s}
+.btn:hover:not(:disabled){background:#3b3330;border-color:var(--muted-2)}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn.primary{background:var(--brass);border-color:var(--brass);color:var(--brass-ink)}
+.btn.primary:hover:not(:disabled){background:#efb253;border-color:#efb253}
+.btn.ghost{background:none}
+
+.mic-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r);padding:11px 14px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted-2);flex:none}
+.dot.live{background:var(--good);box-shadow:0 0 0 4px rgba(92,185,140,.18)}
+.dot.err{background:var(--off)}
+.mic-msg{font-size:13.5px;color:var(--muted)}
+.dbmeter{position:relative;height:10px;width:150px;background:var(--panel-3);border:1px solid var(--line);
+  border-radius:5px;overflow:hidden;flex:none}
+.dbmeter>i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--good),var(--brass))}
+.dbmeter>b{position:absolute;top:-1px;bottom:-1px;width:2px;background:var(--off);opacity:.75}
+.meter-group{display:flex;align-items:center;gap:8px}
+.mic-bar .field>label{font-size:11px}
+.mic-bar select{max-width:210px;text-overflow:ellipsis}
+
+.readout{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.note-big{font-family:var(--display);font-size:clamp(44px,11vw,76px);line-height:1;font-weight:700;
+  font-variant-numeric:tabular-nums;min-width:2.6ch}
+.note-hz{font-family:var(--mono);color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
+.cents-num{font-family:var(--mono);font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+
+.meter{position:relative;height:40px;background:var(--panel-2);border:1px solid var(--line);
+  border-radius:7px;overflow:hidden;margin-top:10px}
+.meter .zone{position:absolute;top:0;bottom:0;left:50%;transform:translateX(-50%);
+  background:rgba(92,185,140,.13);border-left:1px solid rgba(92,185,140,.3);
+  border-right:1px solid rgba(92,185,140,.3)}
+.meter .ticks{position:absolute;inset:0}
+.meter .ticks i{position:absolute;top:0;bottom:0;width:1px;background:var(--line-2)}
+.meter .needle{position:absolute;top:3px;bottom:3px;width:3px;border-radius:2px;background:var(--brass);
+  left:50%;transform:translateX(-50%);transition:left .05s linear,background .1s}
+.meter .mid{position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--muted-2)}
+
+canvas{display:block;width:100%;background:var(--panel-2);border:1px solid var(--line);
+  border-radius:var(--r);touch-action:none}
+
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.tile{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r);padding:11px 13px}
+.tile .k{font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted-2);font-weight:600}
+.tile .v{font-family:var(--display);font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+.tile .v small{font-size:13px;font-family:var(--body);font-weight:500;color:var(--muted)}
+
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);font-size:14px}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted-2);font-weight:600}
+td.num{font-family:var(--mono);text-align:right}
+.tbl-scroll{overflow-x:auto}
+
+.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;
+  font-size:12px;font-weight:600;border:1px solid}
+.pill.good{color:var(--good);border-color:rgba(92,185,140,.45);background:rgba(92,185,140,.1)}
+.pill.near{color:var(--near);border-color:rgba(227,163,60,.45);background:rgba(227,163,60,.1)}
+.pill.off{color:var(--off);border-color:rgba(216,96,74,.45);background:rgba(216,96,74,.1)}
+.pill.none{color:var(--muted-2);border-color:var(--line-2)}
+
+.errbar{position:relative;height:9px;background:var(--panel-3);border-radius:5px;min-width:90px}
+.errbar .m{position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--muted-2)}
+.errbar .f{position:absolute;top:1px;bottom:1px;border-radius:4px}
+
+.steps{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.step{font-family:var(--mono);font-size:13px;padding:4px 8px;border-radius:6px;
+  background:var(--panel-2);border:1px solid var(--line)}
+.step.on{background:var(--brass);color:var(--brass-ink);border-color:var(--brass)}
+
+.hint{font-size:13px;color:var(--muted);margin:10px 0 0;max-width:68ch}
+.hint strong{color:var(--ink-2);font-weight:600}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.choices{display:flex;flex-wrap:wrap;gap:8px}
+.vis-hide{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.empty{color:var(--muted-2);font-size:14px;padding:14px 0}
+hr.sep{border:none;border-top:1px solid var(--line);margin:14px 0}
+@media (max-width:720px){ .grid2{grid-template-columns:1fr} }
+@media (prefers-reduced-motion:reduce){ *{transition:none!important} }
+</style>
+</head>
+<body>
+<claude-header>
+  <span class="hd-name">Soul pitch trainer</span>
+  <span class="hd-spacer"></span>
+  <span id="hdRange" class="note-hz"></span>
+  <claude-share></claude-share>
+  <claude-comment></claude-comment>
+</claude-header>
+
+<nav class="tabs" role="tablist" aria-label="Modules">
+  <button class="tab" role="tab" id="tab-mirror" aria-controls="p-mirror" aria-selected="true">Mirror</button>
+  <button class="tab" role="tab" id="tab-range" aria-controls="p-range" aria-selected="false">Range</button>
+  <button class="tab" role="tab" id="tab-phrases" aria-controls="p-phrases" aria-selected="false">Runs &amp; phrases</button>
+  <button class="tab" role="tab" id="tab-ear" aria-controls="p-ear" aria-selected="false">Ear</button>
+  <button class="tab" role="tab" id="tab-hold" aria-controls="p-hold" aria-selected="false">Hold</button>
+  <button class="tab" role="tab" id="tab-log" aria-controls="p-log" aria-selected="false">Log</button>
+</nav>
+
+<main>
+<div class="wrap">
+
+  <div class="mic-bar">
+    <span class="dot" id="micDot"></span>
+    <button class="btn primary" id="micBtn">Start microphone</button>
+    <div class="field" id="devWrap" hidden>
+      <label for="micDev">Input</label>
+      <select id="micDev"><option value="">System default input</option></select>
+    </div>
+    <div class="field" id="gainWrap" hidden>
+      <label for="micGain">Boost <span class="note-hz" id="micGainVal">0 dB</span></label>
+      <input type="range" id="micGain" min="0" max="30" step="2" value="0">
+    </div>
+    <button class="btn ghost" id="micReload" hidden>Reload input</button>
+    <div class="meter-group" id="meterWrap" hidden>
+      <span class="dbmeter" title="input level; the red mark is the level below which pitch cannot be measured"><i id="dbFill"></i><b id="dbGate"></b></span>
+      <span class="note-hz" id="dbRead">&mdash;</span>
+    </div>
+    <span class="mic-msg" id="micMsg">Needed for every drill. Use headphones so the playback tone is not picked up.</span>
+    <span class="mic-msg" id="devNote" style="flex-basis:100%"></span>
+  </div>
+
+  <!-- ============ MIRROR ============ -->
+  <section id="p-mirror" role="tabpanel" aria-labelledby="tab-mirror">
+    <div class="wrap" style="padding:0;gap:16px">
+    <p class="lede">Watch what your voice actually does inside a note. The trail draws one dot every 21&nbsp;ms, so scoops, bends and vibrato show up as shape rather than as a single number.</p>
+    <div class="card">
+      <div class="readout">
+        <span class="note-big" id="mNote">&mdash;</span>
+        <div>
+          <div class="cents-num" id="mCents">&mdash;</div>
+          <div class="note-hz" id="mHz">&mdash;</div>
+        </div>
+      </div>
+      <div class="meter" id="mMeter">
+        <div class="zone" id="mZone"></div>
+        <div class="ticks" id="mTicks"></div>
+        <div class="mid"></div>
+        <div class="needle" id="mNeedle"></div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <div class="field">
+          <label for="mKey">Highlight key</label>
+          <select id="mKey"></select>
+        </div>
+        <div class="field">
+          <label for="mScale">Scale</label>
+          <select id="mScale">
+            <option value="none">No highlight</option>
+            <option value="minpent" selected>Minor pentatonic</option>
+            <option value="blues">Blues</option>
+            <option value="majpent">Major pentatonic</option>
+            <option value="major">Major</option>
+            <option value="dorian">Dorian</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="mSecs">Window</label>
+          <select id="mSecs">
+            <option value="4">4 seconds</option>
+            <option value="8" selected>8 seconds</option>
+            <option value="16">16 seconds</option>
+          </select>
+        </div>
+        <button class="btn ghost" id="mClear">Clear trail</button>
+      </div>
+      <canvas id="mCanvas" height="300" aria-label="Live pitch trail"></canvas>
+      <p class="hint"><strong>Reading it:</strong> a flat horizontal line is a steady note; a gentle wave is vibrato; a ramp into a line is a scoop. Lit rows are notes in the chosen key, so a run that lands between rows is a run that is smearing.</p>
+    </div>
+    </div>
+  </section>
+
+  <!-- ============ RANGE ============ -->
+  <section id="p-range" role="tabpanel" aria-labelledby="tab-range" hidden>
+    <div class="wrap" style="padding:0;gap:16px">
+    <p class="lede">Measured, not guessed. This uses an 85&nbsp;ms analysis window that reaches down to about 24&nbsp;Hz, well below any sung note, so it can confirm or rule out a very low floor instead of folding it into the wrong octave.</p>
+    <div class="card">
+      <h2>Measure your range</h2>
+      <p class="sub">Only notes held steadily for 0.6&nbsp;s at usable volume are counted, so a creak or a squeak will not register.</p>
+      <div class="row">
+        <button class="btn primary" id="rStart">Start measuring</button>
+        <button class="btn" id="rStop" disabled>Stop</button>
+        <button class="btn ghost" id="rReset">Reset</button>
+      </div>
+      <p class="hint" id="rGuide"><strong>How:</strong> start on a comfortable note, slide slowly down to your lowest usable note, then slide slowly up to your highest. Full voice and falsetto both count; stop before anything hurts.</p>
+      <div class="tiles" style="margin-top:14px">
+        <div class="tile"><div class="k">Lowest held</div><div class="v" id="rLow">&mdash;</div></div>
+        <div class="tile"><div class="k">Highest held</div><div class="v" id="rHigh">&mdash;</div></div>
+        <div class="tile"><div class="k">Span</div><div class="v" id="rSpan">&mdash;</div></div>
+        <div class="tile"><div class="k">Notes held</div><div class="v" id="rCount">0</div></div>
+      </div>
+      <canvas id="rCanvas" height="150" aria-label="Notes held during the range test"></canvas>
+      <hr class="sep">
+      <h3 style="font-size:15px">Believed against measured</h3>
+      <p class="sub" style="margin-top:4px">Type what you think your range is. The app will put its measurement next to it.</p>
+      <div class="row">
+        <div class="field"><label for="rClaimLow">I think my low is</label>
+          <input type="text" id="rClaimLow" value="E2" size="5" autocomplete="off"></div>
+        <div class="field"><label for="rClaimHigh">and my high is</label>
+          <input type="text" id="rClaimHigh" value="C4" size="5" autocomplete="off"></div>
+        <button class="btn" id="rCompare">Compare</button>
+      </div>
+      <p class="hint" id="rVerdict"></p>
+      <hr class="sep">
+      <div class="row">
+        <button class="btn" id="rSave" disabled>Save as my range</button>
+        <span class="mic-msg" id="rSaved"></span>
+      </div>
+      <p class="hint">Saving fits every drill to your voice: exercises get transposed into a key you can actually reach, instead of a default that sits too high.</p>
+    </div>
+    </div>
+  </section>
+
+  <!-- ============ RUNS & PHRASES ============ -->
+  <section id="p-phrases" role="tabpanel" aria-labelledby="tab-phrases" hidden>
+    <div class="wrap" style="padding:0;gap:16px">
+    <p class="lede">The main drill. The app plays a run, counts you in, records you singing it, then grades every note in cents. Timing is aligned before grading, so being slightly early or late is not scored as being out of tune.</p>
+    <div class="card">
+      <div class="row">
+        <div class="field" style="flex:1 1 230px">
+          <label for="pCat">Category</label>
+          <select id="pCat">
+            <option value="runs">Runs &amp; riffs</option>
+            <option value="phrases">Phrases</option>
+            <option value="scales">Scales</option>
+          </select>
+        </div>
+        <div class="field" style="flex:2 1 300px">
+          <label for="pEx">Exercise</label>
+          <select id="pEx"></select>
+        </div>
+        <div class="field">
+          <label for="pKey">Key</label>
+          <select id="pKey"></select>
+        </div>
+        <div class="field">
+          <label for="pOct">Octave</label>
+          <select id="pOct"></select>
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div class="field">
+          <label for="pTempo">Tempo <span class="note-hz" id="pTempoVal">76 bpm</span></label>
+          <input type="range" id="pTempo" min="36" max="160" step="2" value="76">
+        </div>
+        <div class="field">
+          <label for="pTol">In tune means</label>
+          <select id="pTol">
+            <option value="10">Within 10 cents (studio)</option>
+            <option value="20" selected>Within 20 cents (tight)</option>
+            <option value="35">Within 35 cents (working)</option>
+            <option value="50">Within 50 cents (loose)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="pGuide">Guide tone</label>
+          <select id="pGuide">
+            <option value="off" selected>Off while I sing</option>
+            <option value="drone">Hold the root under me</option>
+            <option value="along">Play the run with me</option>
+          </select>
+        </div>
+      </div>
+      <div class="steps" id="pSteps"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn" id="pHear">Hear it</button>
+        <button class="btn primary" id="pGo">Hear it, then sing it</button>
+        <button class="btn" id="pSingOnly">Sing it cold</button>
+        <button class="btn" id="pAbort" disabled>Stop</button>
+        <span class="mic-msg" id="pStatus">Ready.</span>
+      </div>
+      <canvas id="pCanvas" height="300" aria-label="Your pitch against the target notes"></canvas>
+      <div class="tiles" style="margin-top:12px">
+        <div class="tile"><div class="k">In tune</div><div class="v" id="pScore">&mdash;</div></div>
+        <div class="tile"><div class="k">Average miss</div><div class="v" id="pMean">&mdash;</div></div>
+        <div class="tile"><div class="k">Worst note</div><div class="v" id="pWorst">&mdash;</div></div>
+        <div class="tile"><div class="k">Drift</div><div class="v" id="pBias">&mdash;</div></div>
+      </div>
+      <div class="tbl-scroll" style="margin-top:12px">
+        <table id="pTable">
+          <thead><tr><th>#</th><th>Target</th><th>You sang</th><th class="num">Cents</th><th>Miss</th><th>Verdict</th></tr></thead>
+          <tbody><tr><td colspan="6" class="empty">No attempt yet. Pick an exercise and press “Hear it, then sing it”.</td></tr></tbody>
+        </table>
+      </div>
+      <p class="hint" id="pAdvice"></p>
+    </div>
+    </div>
+  </section>
+
+  <!-- ============ EAR ============ -->
+  <section id="p-ear" role="tabpanel" aria-labelledby="tab-ear" hidden>
+    <div class="wrap" style="padding:0;gap:16px">
+    <p class="lede">Ear work with the screen closed. You hear a root, you are told which degree to sing, and you sing it without ever hearing it first. The number is how far your ear was off, not your voice.</p>
+    <div class="grid2">
+      <div class="card">
+        <h2>Sing the degree</h2>
+        <p class="sub">Hear the root only. Find the degree yourself.</p>
+        <div class="row">
+          <div class="field">
+            <label for="eScale">Pool</label>
+            <select id="eScale">
+              <option value="minpent" selected>Minor pentatonic</option>
+              <option value="blues">Blues</option>
+              <option value="majpent">Major pentatonic</option>
+              <option value="major">Major</option>
+              <option value="chromatic">Chromatic</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="eKey">Root</label>
+            <select id="eKey"></select>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn primary" id="eNew">New target</button>
+          <button class="btn" id="eRoot">Hear root again</button>
+          <button class="btn" id="eReveal" disabled>Play the answer</button>
+        </div>
+        <div style="margin-top:14px">
+          <div class="k" style="font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted-2);font-weight:600">Sing this</div>
+          <div class="v" id="eTarget" style="font-family:var(--display);font-size:30px;font-weight:700">&mdash;</div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="eListen" disabled>Listen to me now</button>
+          <span class="mic-msg" id="eStatus">Press “New target” to begin.</span>
+        </div>
+        <div class="tiles" style="margin-top:12px">
+          <div class="tile"><div class="k">Last attempt</div><div class="v" id="eLast">&mdash;</div></div>
+          <div class="tile"><div class="k">Average miss</div><div class="v" id="eAvg">&mdash;</div></div>
+          <div class="tile"><div class="k">Tries</div><div class="v" id="eTries">0</div></div>
+        </div>
+        <p class="hint" id="eNote"></p>
+      </div>
+      <div class="card">
+        <h2>Sing back a phrase</h2>
+        <p class="sub">Hear three to six notes once, then sing them back from memory. Graded like the runs drill.</p>
+        <div class="row">
+          <div class="field">
+            <label for="bLen">Length</label>
+            <select id="bLen">
+              <option value="3">3 notes</option>
+              <option value="4" selected>4 notes</option>
+              <option value="5">5 notes</option>
+              <option value="6">6 notes</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="bScale">Pool</label>
+            <select id="bScale">
+              <option value="minpent" selected>Minor pentatonic</option>
+              <option value="blues">Blues</option>
+              <option value="majpent">Major pentatonic</option>
+              <option value="major">Major</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="bKey">Root</label>
+            <select id="bKey"></select>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn primary" id="bNew">New phrase</button>
+          <button class="btn" id="bHear" disabled>Hear it once more</button>
+          <button class="btn" id="bSing" disabled>Sing it back</button>
+        </div>
+        <div class="steps" id="bSteps"></div>
+        <p class="mic-msg" id="bStatus" style="margin-top:10px">Press “New phrase” to begin.</p>
+        <div class="tbl-scroll" style="margin-top:10px">
+          <table id="bTable">
+            <thead><tr><th>#</th><th>Target</th><th>You sang</th><th class="num">Cents</th><th>Verdict</th></tr></thead>
+            <tbody><tr><td colspan="5" class="empty">Nothing sung back yet.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    </div>
+  </section>
+
+  <!-- ============ HOLD ============ -->
+  <section id="p-hold" role="tabpanel" aria-labelledby="tab-hold" hidden>
+    <div class="wrap" style="padding:0;gap:16px">
+    <p class="lede">Soul phrasing leans on a note that starts straight and opens into vibrato. This measures how steady the straight part is, and the rate and depth of the vibrato when it arrives.</p>
+    <div class="card">
+      <h2>Sustain and vibrato</h2>
+      <p class="sub">Hold one note for as long as is comfortable. The reference tone stops once you are singing.</p>
+      <div class="row">
+        <div class="field"><label for="hNote">Note</label><select id="hNote"></select></div>
+        <div class="field"><label for="hSecs">Length</label>
+          <select id="hSecs"><option value="5">5 seconds</option><option value="8" selected>8 seconds</option><option value="12">12 seconds</option></select></div>
+        <button class="btn primary" id="hGo">Give me the note, then hold it</button>
+        <button class="btn" id="hAbort" disabled>Stop</button>
+        <span class="mic-msg" id="hStatus">Ready.</span>
+      </div>
+      <canvas id="hCanvas" height="260" aria-label="Your sustained note over time"></canvas>
+      <div class="tiles" style="margin-top:12px">
+        <div class="tile"><div class="k">Centre</div><div class="v" id="hCentre">&mdash;</div></div>
+        <div class="tile"><div class="k">Steadiness</div><div class="v" id="hSteady">&mdash;</div></div>
+        <div class="tile"><div class="k">Vibrato rate</div><div class="v" id="hRate">&mdash;</div></div>
+        <div class="tile"><div class="k">Vibrato width</div><div class="v" id="hDepth">&mdash;</div></div>
+        <div class="tile"><div class="k">Held for</div><div class="v" id="hHeld">&mdash;</div></div>
+      </div>
+      <p class="hint" id="hAdvice"></p>
+    </div>
+    </div>
+  </section>
+
+  <!-- ============ LOG ============ -->
+  <section id="p-log" role="tabpanel" aria-labelledby="tab-log" hidden>
+    <div class="wrap" style="padding:0;gap:16px">
+    <p class="lede">Every graded attempt is kept so you can see whether the average miss is actually coming down.</p>
+    <div class="card">
+      <h2>Practice log</h2>
+      <p class="sub">Stored in this browser on this device only. Nothing is uploaded. Copy it out if you want it kept somewhere safer.</p>
+      <div class="tiles">
+        <div class="tile"><div class="k">Attempts</div><div class="v" id="lCount">0</div></div>
+        <div class="tile"><div class="k">Average miss</div><div class="v" id="lMean">&mdash;</div></div>
+        <div class="tile"><div class="k">Best run</div><div class="v" id="lBest">&mdash;</div></div>
+        <div class="tile"><div class="k">Last 10 trend</div><div class="v" id="lTrend">&mdash;</div></div>
+      </div>
+      <canvas id="lCanvas" height="170" aria-label="Average miss per attempt over time"></canvas>
+      <div class="tbl-scroll" style="margin-top:12px">
+        <table id="lTable">
+          <thead><tr><th>When</th><th>Drill</th><th>Key</th><th class="num">In tune</th><th class="num">Avg miss</th></tr></thead>
+          <tbody><tr><td colspan="5" class="empty">No attempts recorded yet.</td></tr></tbody>
+        </table>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="lCopy">Copy log as CSV</button>
+        <button class="btn ghost" id="lClear">Clear log</button>
+        <span class="mic-msg" id="lMsg"></span>
+      </div>
+    </div>
+    </div>
+  </section>
+
+</div>
+</main>
+
+<script>
+"use strict";
+/* ---------------------------------------------------------------- helpers */
+const NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const NAMES_FLAT = ["C","Db","D","Eb","E","F","Gb","G","Ab","A","Bb","B"];
+let A4 = 440;
+const midiToHz = m => A4 * Math.pow(2, (m - 69) / 12);
+const hzToMidi = hz => 69 + 12 * Math.log2(hz / A4);
+const noteName = m => { const r = Math.round(m); return NAMES[((r % 12) + 12) % 12] + (Math.floor(r / 12) - 1); };
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const fmtSigned = v => (v > 0 ? "+" : v < 0 ? "\u2212" : "\u00b1") + Math.abs(Math.round(v));
+
+function parseNote(str){
+  const m = String(str).trim().match(/^([A-Ga-g])([#b\u266f\u266d]?)(-?\d{1,2})$/);
+  if (!m) return null;
+  const base = {C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1].toUpperCase()];
+  const acc = m[2] === "#" || m[2] === "\u266f" ? 1 : (m[2] === "b" || m[2] === "\u266d" ? -1 : 0);
+  const midi = base + acc + (parseInt(m[3], 10) + 1) * 12;
+  return (midi >= 0 && midi <= 127) ? midi : null;
+}
+function median(arr){
+  if (!arr.length) return NaN;
+  const s = arr.slice().sort((a, b) => a - b), i = s.length >> 1;
+  return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2;
+}
+const SCALES = {
+  none:[], chromatic:[0,1,2,3,4,5,6,7,8,9,10,11],
+  minpent:[0,3,5,7,10], blues:[0,3,5,6,7,10], majpent:[0,2,4,7,9],
+  major:[0,2,4,5,7,9,11], dorian:[0,2,3,5,7,9,10]
+};
+const DEGREE_LABEL = {0:"root",1:"flat 2nd",2:"2nd",3:"flat 3rd",4:"major 3rd",5:"4th",
+  6:"flat 5th",7:"5th",8:"flat 6th",9:"6th",10:"flat 7th",11:"major 7th",12:"octave"};
+
+/* ------------------------------------------------------------------- FFT */
+function makeFFT(size){
+  const levels = Math.round(Math.log2(size));
+  const cosT = new Float32Array(size / 2), sinT = new Float32Array(size / 2);
+  for (let i = 0; i < size / 2; i++){ cosT[i] = Math.cos(2 * Math.PI * i / size); sinT[i] = Math.sin(2 * Math.PI * i / size); }
+  const rev = new Uint32Array(size);
+  for (let i = 0; i < size; i++){ let r = 0; for (let j = 0; j < levels; j++) r |= ((i >> j) & 1) << (levels - 1 - j); rev[i] = r; }
+  return function(re, im){
+    for (let i = 0; i < size; i++){
+      const j = rev[i];
+      if (j > i){ let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (let w = 2; w <= size; w *= 2){
+      const half = w / 2, step = size / w;
+      for (let i = 0; i < size; i += w){
+        for (let j = i, k = 0; j < i + half; j++, k += step){
+          const l = j + half;
+          const tre = re[l] * cosT[k] + im[l] * sinT[k];
+          const tim = -re[l] * sinT[k] + im[l] * cosT[k];
+          re[l] = re[j] - tre; im[l] = im[j] - tim;
+          re[j] += tre; im[j] += tim;
+        }
+      }
+    }
+  };
+}
+
+/* --------------------------------------------- pitch detector (NSDF / MPM)
+   Autocorrelation is taken through the FFT so a long window stays cheap, then
+   normalised into McLeod's NSDF and the FIRST peak above 85% of the best one is
+   taken. Picking the first rather than the tallest is what keeps the detector
+   from reporting an octave below the note actually sung. */
+function makeDetector(winSize){
+  const N = winSize * 2;
+  const fft = makeFFT(N);
+  const re = new Float32Array(N), im = new Float32Array(N);
+  const x = new Float32Array(winSize);
+  const nsdf = new Float32Array(winSize);
+  return function detect(buf, sr, minHz, maxHz){
+    const n = buf.length;
+    let mean = 0;
+    for (let i = 0; i < n; i++) mean += buf[i];
+    mean /= n;
+    let energy = 0;
+    for (let i = 0; i < n; i++){ const v = buf[i] - mean; x[i] = v; energy += v * v; }
+    const rms = Math.sqrt(energy / n);
+    if (rms < 0.0008) return { hz: 0, clarity: 0, rms };   // ~-62 dBFS; clarity rejects noise
+
+    re.fill(0); im.fill(0);
+    for (let i = 0; i < n; i++) re[i] = x[i];
+    fft(re, im);
+    for (let i = 0; i < N; i++){ const p = re[i] * re[i] + im[i] * im[i]; re[i] = p; im[i] = 0; }
+    fft(re, im);                                   // real, even spectrum: forward == inverse * N
+
+    const maxLag = Math.min(n - 2, Math.floor(sr / minHz));
+    const minLag = Math.max(2, Math.floor(sr / maxHz));
+    let m = 2 * energy;
+    nsdf[0] = 1;
+    for (let t = 1; t <= maxLag; t++){
+      m -= x[n - t] * x[n - t] + x[t - 1] * x[t - 1];
+      nsdf[t] = m > 1e-12 ? (2 * (re[t] / N)) / m : 0;
+    }
+
+    let i = 1;
+    while (i <= maxLag && nsdf[i] > 0) i++;        // clear the lobe at zero lag
+    let bestV = 0;
+    const peaks = [];
+    while (i <= maxLag){
+      while (i <= maxLag && nsdf[i] <= 0) i++;
+      if (i > maxLag) break;
+      let at = i, v = nsdf[i];
+      while (i <= maxLag && nsdf[i] > 0){ if (nsdf[i] > v){ v = nsdf[i]; at = i; } i++; }
+      if (at >= minLag && at < maxLag){ peaks.push([at, v]); if (v > bestV) bestV = v; }
+    }
+    if (!peaks.length || bestV <= 0) return { hz: 0, clarity: 0, rms };
+
+    const thresh = bestV * 0.85;
+    let chosen = peaks[0];
+    for (const p of peaks){ if (p[1] >= thresh){ chosen = p; break; } }
+    const t0 = chosen[0];
+    const y0 = nsdf[t0 - 1], y1 = nsdf[t0], y2 = nsdf[t0 + 1];
+    const d = y0 - 2 * y1 + y2;
+    const shift = d !== 0 ? 0.5 * (y0 - y2) / d : 0;
+    const lag = t0 + clamp(shift, -1, 1);
+    const hz = sr / lag;
+    if (!isFinite(hz) || hz < minHz || hz > maxHz) return { hz: 0, clarity: 0, rms };
+    return { hz, clarity: clamp(y1, 0, 1), rms };
+  };
+}
+
+/* ------------------------------------------------------------ audio engine */
+const Engine = {
+  ctx: null, stream: null, src: null, sp: null, live: false, sr: 48000,
+  winSize: 2048, det2048: null, det4096: null,
+  ring: new Float32Array(32768), ringPos: 0, ringFilled: 0,
+  work2048: new Float32Array(2048), work4096: new Float32Array(4096),
+  samples: 0, frames: [], rms: 0, recording: null, wave: null,
+  minHz: 38, maxHz: 1500,
+
+  async start(deviceId){
+    if (this.live) return true;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      throw Object.assign(new Error("unsupported"), { name: "NotSupportedError" });
+    }
+    const constraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    if (deviceId) constraints.deviceId = { exact: deviceId };
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: constraints });
+    this.ctx = new Ctx();
+    if (this.ctx.state === "suspended") await this.ctx.resume();
+    this.sr = this.ctx.sampleRate;
+    this.det2048 = makeDetector(2048);
+    this.det4096 = makeDetector(4096);
+
+    this.gain = this.ctx.createGain();
+    this.gain.gain.value = 1;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = "highpass"; hp.frequency.value = 32; hp.Q.value = 0.7;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = "lowpass"; lp.frequency.value = 3000; lp.Q.value = 0.7;
+    this.hp = hp;
+    this.src = this.ctx.createMediaStreamSource(this.stream);
+    this.sp = this.ctx.createScriptProcessor(1024, 1, 1);
+    const mute = this.ctx.createGain();
+    mute.gain.value = 0;
+    this.src.connect(this.gain); this.gain.connect(hp); hp.connect(lp); lp.connect(this.sp);
+    this.sp.connect(mute); mute.connect(this.ctx.destination);
+    this.sp.onaudioprocess = e => this._process(e.inputBuffer.getChannelData(0));
+
+    const real = new Float32Array([0, 0, 0, 0, 0, 0, 0]);
+    const imag = new Float32Array([0, 1, 0.42, 0.26, 0.15, 0.09, 0.05]);
+    this.wave = this.ctx.createPeriodicWave(real, imag, { disableNormalization: false });
+    this.live = true;
+    return true;
+  },
+
+  _process(chunk){
+    const R = this.ring, L = R.length;
+    for (let i = 0; i < chunk.length; i++){ R[this.ringPos] = chunk[i]; this.ringPos = (this.ringPos + 1) % L; }
+    this.ringFilled = Math.min(this.ringFilled + chunk.length, L);
+    this.samples += chunk.length;
+    if (this.ringFilled < this.winSize) return;
+
+    const n = this.winSize, work = n === 4096 ? this.work4096 : this.work2048;
+    for (let i = 0; i < n; i++) work[i] = R[(this.ringPos - n + i + L + L) % L];
+    const det = n === 4096 ? this.det4096 : this.det2048;
+    const r = det(work, this.sr, this.minHz, this.maxHz);
+    this.rms = r.rms;
+
+    const t = this.samples / this.sr;
+    const f = { t, hz: r.hz, midi: r.hz > 0 ? hzToMidi(r.hz) : 0, clarity: r.clarity, rms: r.rms };
+    this.frames.push(f);
+    if (this.frames.length > 1400) this.frames.splice(0, this.frames.length - 1400);
+    if (this.recording) this.recording.frames.push({ t: t - this.recording.t0, hz: f.hz, midi: f.midi, clarity: f.clarity, rms: f.rms });
+  },
+
+  setWindow(n){ if (n !== this.winSize){ this.winSize = n; } },
+  setBoostDb(db){ if (this.gain) this.gain.gain.value = Math.pow(10, db / 20); },
+  async listInputs(){
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      return all.filter(d => d.kind === "audioinput");
+    } catch (e) { return []; }
+  },
+  currentDeviceId(){
+    if (!this.stream) return "";
+    const t = this.stream.getAudioTracks()[0];
+    const st = t && t.getSettings ? t.getSettings() : null;
+    return (st && st.deviceId) || "";
+  },
+  async switchInput(deviceId){
+    if (!this.live) return false;
+    const old = this.stream;
+    const constraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    if (deviceId) constraints.deviceId = { exact: deviceId };
+    const next = await navigator.mediaDevices.getUserMedia({ audio: constraints });
+    try { this.src.disconnect(); } catch (e) {}
+    this.stream = next;
+    this.src = this.ctx.createMediaStreamSource(next);
+    this.src.connect(this.gain);
+    if (old) old.getTracks().forEach(t => t.stop());
+    this.frames.length = 0;
+    return true;
+  },
+  now(){ return this.ctx ? this.ctx.currentTime : 0; },
+  clock(){ return this.samples / this.sr; },
+  recent(seconds){
+    const cut = this.clock() - seconds;
+    return this.frames.filter(f => f.t >= cut);
+  },
+  startRecording(){ this.recording = { t0: this.clock(), frames: [] }; return this.recording; },
+  stopRecording(){ const r = this.recording; this.recording = null; return r; },
+
+  /* ---- playback ---- */
+  playNote(midi, at, dur, gain){
+    if (!this.ctx) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    if (this.wave) o.setPeriodicWave(this.wave); else o.type = "triangle";
+    o.frequency.value = midiToHz(midi);
+    const peak = gain == null ? 0.17 : gain;
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(peak, at + 0.015);
+    g.gain.setValueAtTime(peak, Math.max(at + 0.016, at + dur - 0.06));
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(g); g.connect(this.ctx.destination);
+    o.start(at); o.stop(at + dur + 0.05);
+    return { o, g };
+  },
+  playDrone(midi, at, dur){
+    if (!this.ctx) return null;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = "sine"; o.frequency.value = midiToHz(midi);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(0.055, at + 0.25);
+    g.gain.setValueAtTime(0.055, at + dur - 0.3);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(g); g.connect(this.ctx.destination);
+    o.start(at); o.stop(at + dur + 0.05);
+    return { o, g };
+  },
+  click(at, accent){
+    if (!this.ctx) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = "square"; o.frequency.value = accent ? 1600 : 1100;
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(accent ? 0.11 : 0.06, at + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.05);
+    o.connect(g); g.connect(this.ctx.destination);
+    o.start(at); o.stop(at + 0.07);
+  }
+};
+
+/* ------------------------------------------------------------- exercises */
+const EXERCISES = {
+  runs: [
+    { id:"desc-minpent", name:"Descending minor pentatonic", deg:[12,10,7,5,3,0],
+      note:"The backbone of soul and gospel. Every note should land on a step, not slide through it." },
+    { id:"updown-minpent", name:"Minor pentatonic, up and back", deg:[0,3,5,7,5,3,0],
+      note:"Turning round at the top is where most runs go flat. Watch the second half." },
+    { id:"gospel-turn", name:"Gospel turn to the octave", deg:[7,10,12],
+      note:"Short, fast, and usually rushed. The flat 7th in the middle is the one that drifts." },
+    { id:"blue-third", name:"Blue third worry", deg:[3,4,3,0],
+      note:"The flat 3rd against the major 3rd. Both notes must be real pitches, not one smear between them." },
+    { id:"flat-five", name:"Flat five approach", deg:[5,6,7,5],
+      note:"A passing note by design. It still has to be in tune on the way past." },
+    { id:"cascade", name:"Four note cascade", deg:[10,9,7,5],
+      note:"Stepwise and close together, so small errors are easy to hear and easy to fix." },
+    { id:"double-back", name:"Double back on the fifth", deg:[7,5,7,10,12],
+      note:"Repeating a note after leaving it exposes whether you really returned to the same pitch." },
+    { id:"octave-drop", name:"Octave drop", deg:[12,7,3,0],
+      note:"Wide intervals downward. Landing flat on the bottom note is the usual fault." },
+    { id:"majpent-turn", name:"Major pentatonic turnaround", deg:[9,7,4,2,0],
+      note:"The sweeter, Motown side of the vocabulary." },
+    { id:"sixth-fall", name:"Sixth to tonic fall", deg:[9,7,5,4,0],
+      note:"Mixes major and minor colours, so the 3rd has to be deliberate." },
+    { id:"long-descent", name:"Long descent", deg:[12,10,9,7,5,4,3,0],
+      note:"Eight notes with nowhere to hide. Slow it right down first." },
+    { id:"tonic-circle", name:"Tonic circle", deg:[0,2,3,2,0],
+      note:"Small movement around the root. Good for checking you return home exactly." }
+  ],
+  phrases: [
+    { id:"verse-open", name:"Verse opener", deg:[0,0,3,5,3,0], rhythm:[1,0.5,0.5,1,0.5,1.5],
+      note:"Repeated root first, so any drift across the phrase is obvious." },
+    { id:"soul-cadence", name:"Soul cadence", deg:[7,5,4,3,0], rhythm:[0.5,0.5,0.5,0.5,2],
+      note:"Ends on a long tonic. Hold it steady rather than letting it sag." },
+    { id:"rising-plea", name:"Rising plea", deg:[0,3,5,7,10,12], rhythm:[0.5,0.5,0.5,0.5,0.5,2],
+      note:"Climbing phrases tend to go sharp as effort increases." },
+    { id:"answer", name:"Answer phrase", deg:[12,10,7,5,7,5,3,0], rhythm:[0.5,0.5,0.5,0.5,0.5,0.5,0.5,1.5],
+      note:"Down, back up, down again. Tests whether repeated notes match." },
+    { id:"call-settle", name:"Call and settle", deg:[5,7,5,3,0,-2,0], rhythm:[0.5,0.5,0.5,0.5,1,0.5,1.5],
+      note:"Dips below the root at the end, which is easy to undershoot." }
+  ],
+  scales: [
+    { id:"minpent-ud", name:"Minor pentatonic, up and down", deg:[0,3,5,7,10,12,10,7,5,3,0],
+      note:"The reference shape. If this is not clean, the runs will not be either." },
+    { id:"blues-ud", name:"Blues scale, up and down", deg:[0,3,5,6,7,10,12,10,7,6,5,3,0],
+      note:"Six notes up, adding the flat 5th as a half step between the 4th and 5th." },
+    { id:"majpent-ud", name:"Major pentatonic, up and down", deg:[0,2,4,7,9,12,9,7,4,2,0],
+      note:"No half steps at all, so anything out of tune stands out." },
+    { id:"major-ud", name:"Major scale, up and down", deg:[0,2,4,5,7,9,11,12,11,9,7,5,4,2,0],
+      note:"The 3rd and the 7th are the two that drift sharp." },
+    { id:"fifths", name:"Fifths ladder", deg:[0,7,0,7,0],
+      note:"One interval, repeated. The cleanest way to see whether you have a consistent fifth." },
+    { id:"thirds-pent", name:"Thirds through the pentatonic", deg:[0,5,3,7,5,10,7,12],
+      note:"Skipping notes forces the ear to hear the shape rather than step along it." }
+  ]
+};
+</script>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const STORE_KEY = "soulPitchTrainer.v1";
+let store = { range: null, log: [], claim: { low: "E2", high: "C4" } };
+try {
+  const raw = localStorage.getItem(STORE_KEY);
+  if (raw){ const p = JSON.parse(raw); if (p && typeof p === "object") store = Object.assign(store, p); }
+} catch (e) { /* storage unavailable or blocked: run without it */ }
+function save(){ try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {} }
+
+let UI = { tab:"mirror", key:0, tempo:76, tol:20, cat:"runs", ex:0, oct:3 };
+
+/* ------------------------------------------------------------- canvases */
+function fitCanvas(c, cssH){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(240, c.clientWidth || 600);
+  c.style.height = cssH + "px";
+  const bw = Math.round(w * dpr), bh = Math.round(cssH * dpr);
+  if (c.width !== bw || c.height !== bh){ c.width = bw; c.height = bh; }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, cssH);
+  return { ctx, w, h: cssH };
+}
+const CSS = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function errColour(absCents, tol){
+  if (absCents <= tol) return CSS("--good");
+  if (absCents <= tol * 2.2) return CSS("--near");
+  return CSS("--off");
+}
+
+/* Shared pitch-trail renderer: time across, semitones up, one row per semitone. */
+function drawTrail(c, cssH, o){
+  const { ctx, w, h } = fitCanvas(c, cssH);
+  const padL = 42, padR = 8, padT = 8, padB = 18;
+  const lo = o.midiMin, hi = o.midiMax;
+  const X = t => padL + (t - o.tMin) / Math.max(1e-6, o.tMax - o.tMin) * (w - padL - padR);
+  const Y = m => padT + (hi - m) / Math.max(1e-6, hi - lo) * (h - padT - padB);
+
+  for (let m = Math.ceil(lo); m <= Math.floor(hi); m++){
+    const pc = ((m % 12) + 12) % 12;
+    const inScale = o.scaleSet && o.scaleSet.has(pc);
+    const y = Y(m);
+    if (inScale){
+      ctx.fillStyle = "rgba(227,163,60,.07)";
+      ctx.fillRect(padL, y - (h - padT - padB) / (hi - lo) / 2, w - padL - padR, (h - padT - padB) / (hi - lo));
+    }
+    ctx.strokeStyle = pc === 0 ? CSS("--line-2") : CSS("--line");
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(padL, y + 0.5); ctx.lineTo(w - padR, y + 0.5); ctx.stroke();
+    if (pc === 0 || inScale || hi - lo <= 14){
+      ctx.fillStyle = pc === 0 ? CSS("--ink-2") : CSS("--muted-2");
+      ctx.font = (pc === 0 ? "600 " : "") + "10px " + CSS("--mono");
+      ctx.textAlign = "right"; ctx.textBaseline = "middle";
+      ctx.fillText(noteName(m), padL - 6, y);
+    }
+  }
+
+  if (o.targets){
+    for (const t of o.targets){
+      const y = Y(t.midi), x0 = X(t.t0), x1 = X(t.t1);
+      ctx.fillStyle = "rgba(227,163,60,.26)";
+      ctx.fillRect(x0, y - 4, Math.max(2, x1 - x0 - 1), 8);
+      ctx.strokeStyle = CSS("--brass"); ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+    }
+  }
+
+  const fr = o.frames || [];
+  let started = false;
+  ctx.lineWidth = 2.2; ctx.lineJoin = "round"; ctx.lineCap = "round";
+  ctx.beginPath();
+  let lastT = null, lastM = null;
+  for (const f of fr){
+    const voiced = f.hz > 0 && f.clarity >= (o.minClarity || 0.55) && f.midi >= lo - 2 && f.midi <= hi + 2;
+    if (!voiced){ started = false; lastT = null; continue; }
+    const x = X(f.t), y = Y(clamp(f.midi, lo, hi));
+    const jump = lastT !== null && (f.t - lastT > 0.09 || Math.abs(f.midi - lastM) > 7);
+    if (!started || jump){ ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+    lastT = f.t; lastM = f.midi;
+  }
+  ctx.strokeStyle = o.lineColour || CSS("--ink");
+  ctx.stroke();
+
+  if (o.marker != null){
+    const x = X(o.marker);
+    ctx.strokeStyle = CSS("--brass"); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, h - padB); ctx.stroke();
+  }
+  ctx.fillStyle = CSS("--muted-2");
+  ctx.font = "10px " + CSS("--mono");
+  ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+  if (o.xLabel) ctx.fillText(o.xLabel, padL, h - 4);
+  return { X, Y };
+}
+
+/* ---------------------------------------------------------------- tabs */
+const TABS = ["mirror", "range", "phrases", "ear", "hold", "log"];
+function showTab(name){
+  if (!TABS.includes(name)) name = "mirror";
+  UI.tab = name;
+  for (const t of TABS){
+    $("tab-" + t).setAttribute("aria-selected", String(t === name));
+    $("p-" + t).hidden = t !== name;
+  }
+  Engine.setWindow(name === "range" ? 4096 : 2048);
+  if (name === "log") renderLog();
+  snap();
+}
+TABS.forEach(t => $("tab-" + t).addEventListener("click", () => showTab(t)));
+document.querySelector(".tabs").addEventListener("keydown", e => {
+  const i = TABS.indexOf(UI.tab);
+  if (e.key === "ArrowRight"){ const n = TABS[(i + 1) % TABS.length]; showTab(n); $("tab-" + n).focus(); }
+  if (e.key === "ArrowLeft"){ const n = TABS[(i - 1 + TABS.length) % TABS.length]; showTab(n); $("tab-" + n).focus(); }
+});
+
+/* ----------------------------------------------------------- microphone */
+let micState = "idle";
+function setMic(state, msg){
+  micState = state;
+  const dot = $("micDot");
+  dot.className = "dot" + (state === "live" ? " live" : state === "error" ? " err" : "");
+  $("micMsg").textContent = msg;
+  $("micBtn").hidden = state === "live";
+  ["devWrap", "gainWrap", "meterWrap"].forEach(id => $(id).hidden = state !== "live");
+  if (state !== "live"){ $("micReload").hidden = true; $("devNote").textContent = ""; }
+}
+
+/* Below this the detector cannot measure pitch, so the meter marks it: it is the
+   difference between "too quiet" and "nothing connected", which a linear bar hides. */
+const GATE_RMS = 0.0008;
+const dbOf = rms => 20 * Math.log10(Math.max(rms, 1e-8));
+const dbPct = db => clamp((db + 70) / 70 * 100, 0, 100);
+let lastHint = -1, hintShown = "";
+function updateMeter(){
+  $("dbFill").style.width = dbPct(dbOf(Engine.rms)) + "%";
+  $("dbRead").textContent = Engine.rms > 1e-6 ? Math.round(dbOf(Engine.rms)) + " dBFS" : "silent";
+  const now = Engine.clock();
+  if (now - lastHint < 0.5) return;
+  lastHint = now;
+  let mx = 0;
+  for (const f of Engine.frames) if (now - f.t <= 1.5 && f.rms > mx) mx = f.rms;
+  const hint = mx < 1e-5
+    ? "No audio at all from this input. Check the Input selector, and that the device is not muted in your system settings."
+    : mx < GATE_RMS
+    ? "Audio is arriving but is far too quiet to measure. Raise Boost, or turn up the gain on your interface."
+    : mx < GATE_RMS * 6
+    ? "Signal is weak but usable. A little more Boost will help the low notes track."
+    : "Listening. Nothing is recorded or uploaded \u2014 pitch is measured and discarded.";
+  if (hint !== hintShown){ hintShown = hint; $("micMsg").textContent = hint; }
+}
+/* Concurrent calls join the run in flight instead of being dropped: a click that
+   arrives mid-enumeration must not be silently discarded. */
+let enumRun = null;
+function populateInputs(){
+  if (!enumRun) enumRun = doPopulateInputs().catch(() => {}).then(() => { enumRun = null; });
+  return enumRun;
+}
+async function doPopulateInputs(){
+  const sel = $("micDev"), keep = sel.value;
+  let list = [];
+  try {
+    list = await Promise.race([
+      Engine.listInputs(),
+      new Promise(r => setTimeout(() => r(null), 2500))
+    ]) || [];
+  } catch (e) { list = []; }
+
+  sel.innerHTML = "";
+  const def = document.createElement("option");
+  def.value = ""; def.textContent = "System default input";
+  sel.appendChild(def);
+  const usable = list.filter(d => d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications");
+  usable.forEach((d, i) => {
+    const o = document.createElement("option");
+    o.value = d.deviceId;
+    o.textContent = d.label || ("Input " + (i + 1));
+    sel.appendChild(o);
+  });
+  const cur = Engine.currentDeviceId();
+  if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
+  else if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+
+  const labelled = list.filter(d => d.label);
+  if (usable.length){
+    $("devNote").textContent = "";
+  } else if (list.length){
+    $("devNote").textContent = "Your browser reports " + list.length + " input" + (list.length === 1 ? "" : "s") +
+      " but will not let this page address " + (list.length === 1 ? "it" : "them") + " one by one" +
+      (labelled.length ? " (it sees: " + labelled.map(d => d.label).join(", ") + ")" : " (no names given either)") +
+      ". Set the one you want as your computer's default input, then press Reload input.";
+  } else {
+    $("devNote").textContent = "This page cannot see your input list at all, so only the system default can be used. " +
+      "Set your interface as the default input in your sound settings, then press Reload input.";
+  }
+  $("micReload").hidden = usable.length > 0;
+}
+$("micReload").addEventListener("click", async () => {
+  const b = $("micReload");
+  b.disabled = true;
+  try {
+    await Engine.switchInput($("micDev").value);
+    hintShown = ""; lastHint = -1;
+    populateInputs();
+  } catch (err) {
+    $("devNote").textContent = "Could not re-open the input. Another program may be holding it.";
+  }
+  b.disabled = false;
+});
+$("micDev").addEventListener("pointerdown", () => { if (Engine.live) populateInputs(); });
+$("micDev").addEventListener("change", async e => {
+  const sel = e.target;
+  sel.disabled = true;
+  try {
+    await Engine.switchInput(sel.value);
+    hintShown = ""; lastHint = -1;
+  } catch (err) {
+    $("micMsg").textContent = "Could not open that input. Another program may be holding it.";
+    hintShown = "x";
+  }
+  sel.disabled = false;
+});
+$("micGain").addEventListener("input", e => {
+  const db = parseInt(e.target.value, 10);
+  $("micGainVal").textContent = (db > 0 ? "+" : "") + db + " dB";
+  Engine.setBoostDb(db);
+  hintShown = ""; lastHint = -1;
+});
+try {
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener)
+    navigator.mediaDevices.addEventListener("devicechange", () => { if (Engine.live) populateInputs(); });
+} catch (e) {}
+setMic("idle", "Needed for every drill. Use headphones so the playback tone is not picked up.");
+
+/* A drill can run for a minute of held notes with nothing touched, which is exactly
+   when a phone dims and sleeps. Ask to keep the screen awake; shrug if refused. */
+let wakeLock = null;
+function keepAwake(){
+  try {
+    if (!navigator.wakeLock || !navigator.wakeLock.request) return;
+    navigator.wakeLock.request("screen").then(l => {
+      wakeLock = l;
+      l.addEventListener("release", () => { wakeLock = null; });
+    }, () => {});
+  } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && Engine.live && !wakeLock) keepAwake();
+});
+$("micBtn").addEventListener("click", async () => {
+  $("micBtn").disabled = true;
+  setMic("idle", "Asking for permission\u2026");
+  try {
+    await Engine.start();
+    setMic("live", "Listening. Nothing is recorded or uploaded \u2014 pitch is measured and discarded.");
+    keepAwake();
+    $("dbGate").style.left = dbPct(dbOf(GATE_RMS)) + "%";
+    populateInputs();
+    setTimeout(populateInputs, 1200);
+    setTimeout(populateInputs, 3500);
+    requestAnimationFrame(loop);
+  } catch (err) {
+    const n = err && err.name;
+    const why = n === "NotAllowedError"
+      ? "Microphone blocked. Allow it for this page in your browser, then press Start again."
+      : n === "NotFoundError"
+      ? "No microphone found. Plug one in or pick one in your system sound settings, then press Start again."
+      : "This view will not hand over the microphone. On a phone, open this page in Safari or Chrome rather than inside the Claude app. On a computer, open it in its own tab and try again.";
+    setMic("error", why);
+    $("micBtn").hidden = false;
+  }
+  $("micBtn").disabled = false;
+});
+
+/* --------------------------------------------------------- key selects */
+function fillKeys(sel, val){
+  sel.innerHTML = "";
+  for (let i = 0; i < 12; i++){
+    const o = document.createElement("option");
+    o.value = String(i);
+    o.textContent = NAMES[i] === NAMES_FLAT[i] ? NAMES[i] : NAMES[i] + " / " + NAMES_FLAT[i];
+    sel.appendChild(o);
+  }
+  sel.value = String(val == null ? 0 : val);
+}
+["mKey", "pKey", "eKey", "bKey"].forEach(id => fillKeys($(id), 9));
+(function fillHoldNotes(){
+  const sel = $("hNote");
+  for (let m = 36; m <= 72; m++){
+    const o = document.createElement("option");
+    o.value = String(m); o.textContent = noteName(m) + "  (" + midiToHz(m).toFixed(1) + " Hz)";
+    sel.appendChild(o);
+  }
+  sel.value = "50";
+})();
+
+/* ================================================================ MIRROR */
+const mTicks = $("mTicks");
+for (const c of [-50, -25, 25, 50]){
+  const i = document.createElement("i");
+  i.style.left = (50 + c / 2) + "%";
+  mTicks.appendChild(i);
+}
+function mirrorScaleSet(){
+  const sc = SCALES[$("mScale").value] || [];
+  const root = parseInt($("mKey").value, 10);
+  return new Set(sc.map(d => ((root + d) % 12 + 12) % 12));
+}
+let mirrorCleared = 0;
+$("mClear").addEventListener("click", () => { mirrorCleared = Engine.clock(); });
+function drawMirror(){
+  const secs = parseFloat($("mSecs").value);
+  const all = Engine.recent(secs).filter(f => f.t >= mirrorCleared);
+  const voiced = all.filter(f => f.hz > 0 && f.clarity >= 0.55);
+  const last = voiced.length ? voiced[voiced.length - 1] : null;
+  const fresh = last && (Engine.clock() - last.t) < 0.25 ? last : null;
+
+  if (fresh){
+    const near = Math.round(fresh.midi);
+    const cents = (fresh.midi - near) * 100;
+    $("mNote").textContent = noteName(near);
+    $("mHz").textContent = fresh.hz.toFixed(1) + " Hz";
+    $("mCents").textContent = fmtSigned(cents) + " cents";
+    $("mCents").style.color = errColour(Math.abs(cents), 15);
+    const nd = $("mNeedle");
+    nd.style.left = clamp(50 + cents / 2, 2, 98) + "%";
+    nd.style.background = errColour(Math.abs(cents), 15);
+  } else {
+    $("mNote").textContent = "\u2014";
+    $("mHz").textContent = micState === "live" ? "waiting for a note" : "\u2014";
+    $("mCents").textContent = "\u2014";
+    $("mCents").style.color = "";
+    $("mNeedle").style.left = "50%";
+    $("mNeedle").style.background = CSS("--muted-2");
+  }
+
+  let lo = 48, hi = 62;
+  if (voiced.length){
+    let a = Infinity, b = -Infinity;
+    for (const f of voiced){ if (f.midi < a) a = f.midi; if (f.midi > b) b = f.midi; }
+    const mid = (a + b) / 2, spread = Math.max(11, b - a + 5);
+    lo = Math.floor(mid - spread / 2); hi = Math.ceil(mid + spread / 2);
+  }
+  const now = Engine.clock();
+  drawTrail($("mCanvas"), 300, {
+    frames: all, tMin: now - secs, tMax: now, midiMin: lo, midiMax: hi,
+    scaleSet: mirrorScaleSet(), xLabel: secs + " s window"
+  });
+}
+
+/* ================================================================= RANGE */
+let rangeRun = null;
+function renderRange(){
+  const r = rangeRun;
+  const low = r && r.low != null ? r.low : (store.range ? store.range.low : null);
+  const high = r && r.high != null ? r.high : (store.range ? store.range.high : null);
+  $("rLow").innerHTML = low != null ? noteName(low) + ' <small>' + midiToHz(low).toFixed(1) + " Hz</small>" : "\u2014";
+  $("rHigh").innerHTML = high != null ? noteName(high) + ' <small>' + midiToHz(high).toFixed(1) + " Hz</small>" : "\u2014";
+  if (low != null && high != null){
+    const semis = Math.round(high - low);
+    $("rSpan").innerHTML = semis + ' <small>semitones \u2014 ' + (semis / 12).toFixed(1) + " octaves</small>";
+  } else $("rSpan").textContent = "\u2014";
+  $("rCount").textContent = r ? r.held.length : 0;
+  $("rSave").disabled = !(r && r.low != null && r.high != null);
+
+  const held = r ? r.held : [];
+  const { ctx, w, h } = fitCanvas($("rCanvas"), 150);
+  const lo = Math.min(low != null ? low : 48, 36) - 2, hi = Math.max(high != null ? high : 60, 72) + 2;
+  const X = m => 34 + (m - lo) / (hi - lo) * (w - 46);
+  ctx.strokeStyle = CSS("--line"); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(34, h - 34); ctx.lineTo(w - 12, h - 34); ctx.stroke();
+  for (let m = Math.ceil(lo / 12) * 12; m <= hi; m += 12){
+    const x = X(m);
+    ctx.strokeStyle = CSS("--line-2");
+    ctx.beginPath(); ctx.moveTo(x, 10); ctx.lineTo(x, h - 30); ctx.stroke();
+    ctx.fillStyle = CSS("--muted-2"); ctx.font = "10px " + CSS("--mono");
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText(noteName(m), x, h - 26);
+  }
+  if (low != null && high != null){
+    ctx.fillStyle = "rgba(227,163,60,.18)";
+    ctx.fillRect(X(low), h - 46, Math.max(2, X(high) - X(low)), 12);
+  }
+  for (const m of held){
+    const x = X(m);
+    ctx.fillStyle = CSS("--good");
+    ctx.fillRect(x - 1.5, h - 60, 3, 26);
+  }
+  ctx.fillStyle = CSS("--muted-2"); ctx.font = "10px " + CSS("--mono");
+  ctx.textAlign = "left"; ctx.textBaseline = "top";
+  ctx.fillText(held.length ? "each mark is a note you held steadily" : "held notes will appear here", 34, 10);
+  $("hdRange").textContent = store.range ? noteName(store.range.low) + "\u2013" + noteName(store.range.high) : "";
+}
+$("rStart").addEventListener("click", () => {
+  if (!Engine.live){ $("rGuide").innerHTML = "<strong>Start the microphone first</strong> using the button at the top of the page."; return; }
+  rangeRun = { low: null, high: null, held: [], run: [], active: true };
+  $("rStart").disabled = true; $("rStop").disabled = false;
+  $("rGuide").innerHTML = "<strong>Measuring.</strong> Slide slowly down to your lowest usable note, then slowly up to your highest. Hold each end for about a second.";
+  renderRange();
+});
+$("rStop").addEventListener("click", () => {
+  if (rangeRun) rangeRun.active = false;
+  $("rStart").disabled = false; $("rStop").disabled = true;
+  $("rGuide").innerHTML = "<strong>Done.</strong> Press Save to fit the drills to this range, or measure again.";
+  renderRange();
+});
+$("rReset").addEventListener("click", () => {
+  rangeRun = null; $("rStart").disabled = false; $("rStop").disabled = true;
+  $("rGuide").innerHTML = "<strong>How:</strong> start on a comfortable note, slide slowly down to your lowest usable note, then slide slowly up to your highest. Full voice and falsetto both count; stop before anything hurts.";
+  $("rVerdict").textContent = "";
+  renderRange();
+});
+$("rSave").addEventListener("click", () => {
+  if (!rangeRun || rangeRun.low == null) return;
+  store.range = { low: Math.round(rangeRun.low), high: Math.round(rangeRun.high), at: Date.now() };
+  save();
+  $("rSaved").textContent = "Saved. Drills will be transposed to fit.";
+  fillOctaves(); renderRange(); snap();
+});
+$("rCompare").addEventListener("click", () => {
+  const cl = parseNote($("rClaimLow").value), ch = parseNote($("rClaimHigh").value);
+  store.claim = { low: $("rClaimLow").value, high: $("rClaimHigh").value };
+  save();
+  if (cl == null || ch == null){ $("rVerdict").innerHTML = "<strong>Could not read that.</strong> Write notes like E2, C#4 or Bb3."; return; }
+  const r = rangeRun && rangeRun.low != null ? rangeRun : store.range;
+  if (!r || r.low == null){
+    $("rVerdict").innerHTML = "<strong>Nothing measured yet.</strong> Believed range is " + noteName(cl) + " to " + noteName(ch) +
+      ", a span of " + Math.round(ch - cl) + " semitones. Run the measurement to compare.";
+    return;
+  }
+  const dl = Math.round(r.low - cl), dh = Math.round(r.high - ch);
+  const part = (d, which) => d === 0 ? "exactly as you thought" :
+    (Math.abs(d) >= 11 && Math.abs(d) <= 13 ? "about an octave " + (d > 0 ? "higher" : "lower") + " than you thought, which usually means the octave was misheard rather than the note"
+     : Math.abs(d) + " semitone" + (Math.abs(d) === 1 ? "" : "s") + " " + (d > 0 ? "higher" : "lower") + " than you thought");
+  $("rVerdict").innerHTML = "<strong>Believed</strong> " + noteName(cl) + "\u2013" + noteName(ch) +
+    " &nbsp;<strong>measured</strong> " + noteName(r.low) + "\u2013" + noteName(r.high) +
+    ". Your low is " + part(dl) + "; your high is " + part(dh) + ".";
+});
+$("rClaimLow").value = store.claim.low; $("rClaimHigh").value = store.claim.high;
+
+function updateRange(){
+  const r = rangeRun;
+  if (!r || !r.active) return;
+  const fr = Engine.recent(1.2).filter(f => f.hz > 0 && f.clarity >= 0.72 && f.rms > 0.012);
+  if (fr.length < 28) return;                    // ~0.6 s of continuous voicing
+  const span = fr[fr.length - 1].t - fr[0].t;
+  if (span < 0.55) return;
+  const mids = fr.map(f => f.midi);
+  const med = median(mids);
+  let spread = 0;
+  for (const m of mids) spread = Math.max(spread, Math.abs(m - med));
+  if (spread > 0.9) return;                      // must be held, not sliding
+  const note = Math.round(med);
+  if (!r.held.includes(note)) r.held.push(note);
+  if (r.low == null || note < r.low) r.low = note;
+  if (r.high == null || note > r.high) r.high = note;
+}
+</script>
+
+<script>
+"use strict";
+/* ====================================================== RUNS & PHRASES */
+function exList(){ return EXERCISES[UI.cat] || EXERCISES.runs; }
+function currentEx(){ return exList()[UI.ex] || exList()[0]; }
+function exSpan(ex){
+  let a = Infinity, b = -Infinity;
+  for (const d of ex.deg){ if (d < a) a = d; if (d > b) b = d; }
+  return { lo: a, hi: b };
+}
+function bestOctave(ex){
+  const key = parseInt($("pKey").value, 10);
+  const s = exSpan(ex);
+  if (!store.range) return 3;
+  let best = 3, bestCost = Infinity;
+  for (let oct = 1; oct <= 5; oct++){
+    const root = key + (oct + 1) * 12;
+    const below = Math.max(0, store.range.low - (root + s.lo));
+    const above = Math.max(0, (root + s.hi) - store.range.high);
+    const centre = Math.abs((root + (s.lo + s.hi) / 2) - (store.range.low + store.range.high) / 2);
+    const cost = (below + above) * 12 + centre;
+    if (cost < bestCost){ bestCost = cost; best = oct; }
+  }
+  return best;
+}
+function fillExercises(){
+  const sel = $("pEx");
+  sel.innerHTML = "";
+  exList().forEach((ex, i) => {
+    const o = document.createElement("option");
+    o.value = String(i); o.textContent = ex.name + "  (" + ex.deg.length + " notes)";
+    sel.appendChild(o);
+  });
+  if (UI.ex >= exList().length) UI.ex = 0;
+  sel.value = String(UI.ex);
+}
+function fillOctaves(){
+  const sel = $("pOct"), keep = sel.value;
+  sel.innerHTML = "";
+  const key = parseInt($("pKey").value, 10);
+  for (let oct = 1; oct <= 5; oct++){
+    const o = document.createElement("option");
+    o.value = String(oct);
+    o.textContent = NAMES[key] + oct + "  root " + midiToHz(key + (oct + 1) * 12).toFixed(1) + " Hz";
+    sel.appendChild(o);
+  }
+  sel.value = keep && keep >= 1 && keep <= 5 ? keep : String(bestOctave(currentEx()));
+  UI.oct = parseInt(sel.value, 10);
+}
+function exRoot(){ return parseInt($("pKey").value, 10) + (parseInt($("pOct").value, 10) + 1) * 12; }
+function buildTargets(ex, root, tempo, t0){
+  const beat = 60 / tempo;
+  const rhythm = ex.rhythm || ex.deg.map(() => 0.5);
+  let t = t0 || 0;
+  return ex.deg.map((d, i) => {
+    const dur = (rhythm[i] == null ? 0.5 : rhythm[i]) * beat;
+    const seg = { midi: root + d, deg: d, t0: t, t1: t + dur, i };
+    t += dur;
+    return seg;
+  });
+}
+function renderSteps(container, targets, activeIndex){
+  container.innerHTML = "";
+  targets.forEach((t, i) => {
+    const s = document.createElement("span");
+    s.className = "step" + (i === activeIndex ? " on" : "");
+    s.textContent = noteName(t.midi);
+    container.appendChild(s);
+  });
+}
+function rangeWarning(targets){
+  if (!store.range) return "";
+  const lo = Math.min.apply(null, targets.map(t => t.midi));
+  const hi = Math.max.apply(null, targets.map(t => t.midi));
+  if (lo < store.range.low - 0.5) return "This sits " + Math.round(store.range.low - lo) + " semitone(s) below your measured range. Try a higher octave.";
+  if (hi > store.range.high + 0.5) return "This sits " + Math.round(hi - store.range.high) + " semitone(s) above your measured range. Try a lower octave.";
+  return "";
+}
+
+function refreshPhrase(){
+  const ex = currentEx();
+  const targets = buildTargets(ex, exRoot(), UI.tempo, 0);
+  renderSteps($("pSteps"), targets, -1);
+  const warn = rangeWarning(targets);
+  $("pAdvice").innerHTML = "<strong>" + ex.name + ".</strong> " + ex.note + (warn ? " <em>" + warn + "</em>" : "");
+  return targets;
+}
+
+/* -------- grading: align first, then take the median of each note's middle --- */
+function gradeAttempt(targets, frames, tol){
+  const voiced = frames.filter(f => f.hz > 0 && f.clarity >= 0.62 && f.rms > 0.006);
+  if (voiced.length < 6) return { ok: false, reason: "Not enough voice was heard. Sing a bit louder, or move closer to the microphone." };
+  const cands = [];
+  for (let o = -0.40; o <= 0.4001; o += 0.02){
+    let sum = 0, cnt = 0, missing = 0;
+    for (const t of targets){
+      const d = t.t1 - t.t0, a = t.t0 + 0.18 * d, b = t.t1 - 0.18 * d;
+      let s = 0, k = 0;
+      for (const f of voiced){ const tt = f.t - o; if (tt >= a && tt <= b){ s += Math.abs((f.midi - t.midi) * 100); k++; } }
+      if (k >= 2){ sum += Math.min(400, s / k); cnt++; } else missing++;
+    }
+    /* A note that was not sung has to cost less than a note read off its neighbour,
+       or the search slides sideways and blames the wrong note for a skip. Both are
+       averaged over every target so the two are weighed on the same scale. */
+    if (cnt) cands.push({ cost: (sum + missing * 200) / targets.length, o: o });
+  }
+  if (!cands.length) return { ok: false, reason: "Your attempt could not be lined up with the exercise. Wait for the count-in, then start on the first note." };
+  /* Each note is judged on its middle 60%, so every offset within about a fifth of a
+     note of the truth scores the same. Take the midpoint of that flat run, not its
+     first value, or the trail is drawn shifted and the wrong note is blamed. Only the
+     run touching the best offset counts, so a repeating figure cannot pull it away. */
+  let bi = 0;
+  for (let i = 1; i < cands.length; i++) if (cands[i].cost < cands[bi].cost) bi = i;
+  const eps = Math.max(1.5, cands[bi].cost * 0.05);
+  let plo = bi, phi = bi;
+  while (plo > 0 && cands[plo - 1].cost <= cands[bi].cost + eps) plo--;
+  while (phi < cands.length - 1 && cands[phi + 1].cost <= cands[bi].cost + eps) phi++;
+  const best = { cost: cands[bi].cost, o: (cands[plo].o + cands[phi].o) / 2 };
+  const notes = [];
+  for (const t of targets){
+    const d = t.t1 - t.t0, a = t.t0 + 0.18 * d, b = t.t1 - 0.18 * d;
+    const vals = [], mids = [];
+    for (const f of voiced){ const tt = f.t - best.o; if (tt >= a && tt <= b){ vals.push((f.midi - t.midi) * 100); mids.push(f.midi); } }
+    if (vals.length >= 2){
+      const c = median(vals);
+      notes.push({ i: t.i, target: t.midi, deg: t.deg, sung: median(mids), cents: c, hit: Math.abs(c) <= tol, heard: true });
+    } else {
+      notes.push({ i: t.i, target: t.midi, deg: t.deg, sung: null, cents: null, hit: false, heard: false });
+    }
+  }
+  const heard = notes.filter(n => n.heard);
+  const meanAbs = heard.length ? heard.reduce((s, n) => s + Math.abs(n.cents), 0) / heard.length : NaN;
+  const bias = heard.length ? heard.reduce((s, n) => s + n.cents, 0) / heard.length : NaN;
+  let worst = null;
+  for (const n of heard) if (!worst || Math.abs(n.cents) > Math.abs(worst.cents)) worst = n;
+  return { ok: true, offset: best.o, notes, meanAbs, bias, worst,
+    score: Math.round(100 * notes.filter(n => n.hit).length / notes.length), heard: heard.length };
+}
+
+function verdictPill(n, tol){
+  if (!n.heard) return '<span class="pill none">not heard</span>';
+  const a = Math.abs(n.cents);
+  if (a <= tol) return '<span class="pill good">in tune</span>';
+  const dir = n.cents > 0 ? "sharp" : "flat";
+  return '<span class="pill ' + (a <= tol * 2.2 ? "near" : "off") + '">' + dir + "</span>";
+}
+function errBar(cents, tol){
+  if (cents == null) return "";
+  const pct = clamp(cents / 100, -1, 1) * 50;
+  const col = errColour(Math.abs(cents), tol);
+  const left = cents >= 0 ? 50 : 50 + pct;
+  return '<span class="errbar"><i class="m"></i><i class="f" style="left:' + left + "%;width:" + Math.abs(pct) +
+    "%;background:" + col + '"></i></span>';
+}
+function renderResult(res, targets, tol, els){
+  const tb = els.table.querySelector("tbody");
+  if (!res.ok){
+    tb.innerHTML = '<tr><td colspan="' + els.cols + '" class="empty"></td></tr>';
+    tb.querySelector("td").textContent = res.reason;
+    return;
+  }
+  tb.innerHTML = "";
+  res.notes.forEach(n => {
+    const tr = document.createElement("tr");
+    const cells = [
+      String(n.i + 1),
+      noteName(n.target) + (DEGREE_LABEL[n.deg] ? " \u00b7 " + DEGREE_LABEL[n.deg] : ""),
+      n.heard ? noteName(n.sung) : "\u2014",
+      n.heard ? fmtSigned(n.cents) : "\u2014"
+    ];
+    cells.forEach((c, idx) => {
+      const td = document.createElement("td");
+      if (idx === 3) td.className = "num";
+      td.textContent = c;
+      tr.appendChild(td);
+    });
+    if (els.cols === 6){
+      const bar = document.createElement("td");
+      bar.innerHTML = errBar(n.cents, tol);
+      tr.appendChild(bar);
+    }
+    const v = document.createElement("td");
+    v.innerHTML = verdictPill(n, tol);
+    tr.appendChild(v);
+    tb.appendChild(tr);
+  });
+}
+function adviceFor(res, tol){
+  if (!res.ok) return res.reason;
+  const bits = [];
+  const missed = res.notes.filter(n => !n.heard).length;
+  if (missed) bits.push(missed + " note" + (missed === 1 ? " was" : "s were") + " not heard clearly, so they count as misses. Sustain each note of the run rather than letting it blur.");
+  if (Math.abs(res.bias) > tol * 0.8){
+    bits.push("You were " + Math.abs(Math.round(res.bias)) + " cents " + (res.bias > 0 ? "sharp" : "flat") +
+      " on average across the whole run. That is drift rather than individual bad notes \u2014 check your starting note against the root before you begin.");
+  }
+  if (res.worst && Math.abs(res.worst.cents) > tol){
+    bits.push("The worst note was the " + (DEGREE_LABEL[res.worst.deg] || "note at " + noteName(res.worst.target)) +
+      " at " + fmtSigned(res.worst.cents) + " cents. Isolate it: sing the root, then jump straight to it, before running the whole shape again.");
+  }
+  if (res.score === 100) bits.push("Every note inside " + tol + " cents. Raise the tempo, or tighten the tolerance, rather than repeating this one.");
+  else if (!bits.length) bits.push("Close. Slow the tempo by ten or twenty and run it again until it is clean, then speed back up.");
+  return bits.join(" ");
+}
+
+let pJob = null, pLive = null;
+function clearJob(){
+  if (!pJob) return;
+  pJob.timers.forEach(clearTimeout);
+  (pJob.nodes || []).forEach(n => { try { n.o.stop(); } catch (e) {} });
+  pJob = null;
+}
+function setBusy(on){
+  ["pHear", "pGo", "pSingOnly"].forEach(id => $(id).disabled = on);
+  $("pAbort").disabled = !on;
+}
+function needMic(statusEl){
+  if (Engine.live) return false;
+  $(statusEl).textContent = "Start the microphone first, using the button at the top of the page.";
+  return true;
+}
+function drawPhraseLive(){
+  if (!pLive) return;
+  const el = pLive;
+  const now = Engine.clock() - el.t0;
+  const lo = Math.min.apply(null, el.targets.map(t => t.midi)) - 4;
+  const hi = Math.max.apply(null, el.targets.map(t => t.midi)) + 4;
+  const frames = Engine.frames.filter(f => f.t >= el.t0).map(f => ({ t: f.t - el.t0, hz: f.hz, midi: f.midi, clarity: f.clarity }));
+  drawTrail($("pCanvas"), 300, {
+    frames, targets: el.targets, tMin: 0, tMax: el.total, midiMin: lo, midiMax: hi,
+    scaleSet: new Set(el.targets.map(t => ((t.midi % 12) + 12) % 12)),
+    marker: clamp(now, 0, el.total), xLabel: "singing \u2014 " + Math.max(0, el.total - now).toFixed(1) + " s left"
+  });
+}
+function drawPhraseResult(res, targets, total, frames){
+  const lo = Math.min.apply(null, targets.map(t => t.midi)) - 4;
+  const hi = Math.max.apply(null, targets.map(t => t.midi)) + 4;
+  const shifted = frames.map(f => ({ t: f.t - (res.ok ? res.offset : 0), hz: f.hz, midi: f.midi, clarity: f.clarity }));
+  drawTrail($("pCanvas"), 300, {
+    frames: shifted, targets, tMin: -0.2, tMax: total + 0.2, midiMin: lo, midiMax: hi,
+    scaleSet: new Set(targets.map(t => ((t.midi % 12) + 12) % 12)),
+    xLabel: res.ok ? "aligned by " + Math.round(res.offset * 1000) + " ms" : "not aligned"
+  });
+}
+
+function playTargets(targets, at, gain){
+  const nodes = [];
+  for (const t of targets){
+    const n = Engine.playNote(t.midi, at + t.t0, Math.max(0.12, (t.t1 - t.t0) * 0.92), gain);
+    if (n) nodes.push(n);
+  }
+  return nodes;
+}
+function runPhrase(mode){
+  if (needMic("pStatus")) return;
+  clearJob();
+  const ex = currentEx(), tol = UI.tol;
+  const targets = buildTargets(ex, exRoot(), UI.tempo, 0);
+  const total = targets[targets.length - 1].t1;
+  const beat = 60 / UI.tempo;
+  const t = Engine.now() + 0.25;
+  const timers = [], nodes = [];
+  pJob = { timers, nodes };
+  setBusy(true);
+  renderSteps($("pSteps"), targets, -1);
+
+  let cursor = t;
+  if (mode !== "singOnly"){
+    nodes.push.apply(nodes, playTargets(targets, cursor, 0.17));
+    targets.forEach((tg, i) => {
+      timers.push(setTimeout(() => renderSteps($("pSteps"), targets, i), Math.max(0, (cursor + tg.t0 - Engine.now()) * 1000)));
+    });
+    $("pStatus").textContent = "Listen\u2026";
+    cursor += total + 0.35;
+  }
+  if (mode === "hear"){
+    timers.push(setTimeout(() => { renderSteps($("pSteps"), targets, -1); setBusy(false); $("pStatus").textContent = "Ready."; },
+      Math.max(0, (cursor - Engine.now()) * 1000)));
+    return;
+  }
+
+  for (let i = 0; i < 4; i++) Engine.click(cursor + i * beat, i === 0);
+  const singAt = cursor + 4 * beat;
+  timers.push(setTimeout(() => { $("pStatus").textContent = "Counting you in\u2026"; },
+    Math.max(0, (cursor - Engine.now()) * 1000)));
+
+  timers.push(setTimeout(() => {
+    const rec = Engine.startRecording();
+    pLive = { targets, total, t0: rec.t0 };
+    $("pStatus").textContent = "Sing it.";
+    renderSteps($("pSteps"), targets, -1);
+    targets.forEach((tg, i) => {
+      timers.push(setTimeout(() => renderSteps($("pSteps"), targets, i), tg.t0 * 1000));
+    });
+    const guide = $("pGuide").value;
+    if (guide === "drone") { const d = Engine.playDrone(exRoot(), Engine.now() + 0.02, total + 0.3); if (d) nodes.push(d); }
+    if (guide === "along") nodes.push.apply(nodes, playTargets(targets, Engine.now() + 0.02, 0.07));
+  }, Math.max(0, (singAt - Engine.now()) * 1000)));
+
+  timers.push(setTimeout(() => {
+    const rec = Engine.stopRecording();
+    pLive = null;
+    setBusy(false);
+    renderSteps($("pSteps"), targets, -1);
+    if (!rec){ $("pStatus").textContent = "Stopped."; return; }
+    const res = gradeAttempt(targets, rec.frames, tol);
+    drawPhraseResult(res, targets, total, rec.frames);
+    renderResult(res, targets, tol, { table: $("pTable"), cols: 6 });
+    if (res.ok){
+      $("pScore").innerHTML = res.score + '<small>%</small>';
+      $("pMean").innerHTML = Math.round(res.meanAbs) + ' <small>cents</small>';
+      $("pWorst").innerHTML = res.worst ? noteName(res.worst.target) + ' <small>' + fmtSigned(res.worst.cents) + "</small>" : "\u2014";
+      $("pBias").innerHTML = fmtSigned(res.bias) + ' <small>cents ' + (res.bias > 0 ? "sharp" : res.bias < 0 ? "flat" : "") + "</small>";
+      $("pStatus").textContent = "Graded.";
+      logAttempt(ex.name, NAMES[parseInt($("pKey").value, 10)] + $("pOct").value, res.score, res.meanAbs);
+    } else {
+      ["pScore", "pMean", "pWorst", "pBias"].forEach(id => $(id).textContent = "\u2014");
+      $("pStatus").textContent = "Nothing to grade.";
+    }
+    $("pAdvice").innerHTML = "<strong>" + ex.name + ".</strong> " + adviceFor(res, tol);
+  }, Math.max(0, (singAt + total + 0.7 - Engine.now()) * 1000)));
+}
+$("pHear").addEventListener("click", () => runPhrase("hear"));
+$("pGo").addEventListener("click", () => runPhrase("hearSing"));
+$("pSingOnly").addEventListener("click", () => runPhrase("singOnly"));
+$("pAbort").addEventListener("click", () => {
+  clearJob(); Engine.stopRecording(); pLive = null; setBusy(false);
+  $("pStatus").textContent = "Stopped."; renderSteps($("pSteps"), buildTargets(currentEx(), exRoot(), UI.tempo, 0), -1);
+});
+$("pCat").addEventListener("change", e => { UI.cat = e.target.value; UI.ex = 0; fillExercises(); fillOctaves(); refreshPhrase(); snap(); });
+$("pEx").addEventListener("change", e => { UI.ex = parseInt(e.target.value, 10); $("pOct").value = String(bestOctave(currentEx())); UI.oct = parseInt($("pOct").value, 10); refreshPhrase(); snap(); });
+$("pKey").addEventListener("change", () => { fillOctaves(); refreshPhrase(); snap(); });
+$("pOct").addEventListener("change", e => { UI.oct = parseInt(e.target.value, 10); refreshPhrase(); snap(); });
+$("pTempo").addEventListener("input", e => { UI.tempo = parseInt(e.target.value, 10); $("pTempoVal").textContent = UI.tempo + " bpm"; refreshPhrase(); snap(); });
+$("pTol").addEventListener("change", e => { UI.tol = parseInt(e.target.value, 10); snap(); });
+</script>
+
+<script>
+"use strict";
+/* ===================================================================== EAR */
+/* Vibrato from a series of cents-from-centre values sampled every ~21 ms.
+   A moving average removes slow drift, zero crossings give the rate, and depth is
+   reported peak to peak (2*sqrt(2)*rms, exact for a sine). */
+function analyseVibrato(cents, held, hop){
+  const step = hop || 0.0213;
+  if (!cents.length || !(held > 0.8)) return { rate: 0, depth: 0, present: false };
+  const k = Math.max(3, Math.round(0.45 / step));
+  const vib = cents.map((c, i) => {
+    let s = 0, n = 0;
+    for (let j = Math.max(0, i - k); j <= Math.min(cents.length - 1, i + k); j++){ s += cents[j]; n++; }
+    return c - s / n;
+  });
+  let crossings = 0;
+  for (let i = 1; i < vib.length; i++)
+    if ((vib[i - 1] <= 0 && vib[i] > 0) || (vib[i - 1] >= 0 && vib[i] < 0)) crossings++;
+  let sq = 0;
+  for (const v of vib) sq += v * v;
+  const rms = Math.sqrt(sq / vib.length);
+  const rate = crossings / 2 / held;
+  const depth = 2 * Math.SQRT2 * rms;
+  return { rate, depth, present: rate >= 3 && rate <= 9 && depth >= 18 };
+}
+function analyseHeld(frames, win){
+  const voiced = frames.filter(f => f.hz > 0 && f.clarity >= 0.65 && f.rms > 0.006);
+  if (voiced.length < 14) return null;
+  const W = win || 0.5;
+  let best = null;
+  for (let i = 0; i < voiced.length; i++){
+    const a = voiced[i].t;
+    const slice = [];
+    for (let j = i; j < voiced.length && voiced[j].t <= a + W; j++) slice.push(voiced[j]);
+    if (slice.length < 12) continue;
+    const mids = slice.map(f => f.midi), med = median(mids);
+    let spread = 0;
+    for (const m of mids) spread += Math.abs(m - med);
+    spread /= mids.length;
+    if (!best || spread < best.spread) best = { spread, med, from: a, frames: slice };
+  }
+  if (!best) {
+    const mids = voiced.map(f => f.midi);
+    return { midi: median(mids), spread: 1, frames: voiced };
+  }
+  return { midi: best.med, spread: best.spread, frames: best.frames };
+}
+
+let earTarget = null, earStats = { n: 0, sum: 0 };
+function earPool(){
+  const s = SCALES[$("eScale").value] || SCALES.minpent;
+  return s.filter(d => d !== 0).concat([12]);
+}
+$("eNew").addEventListener("click", () => {
+  if (needMic("eStatus")) return;
+  const pool = earPool();
+  const deg = pool[Math.floor(Math.random() * pool.length)];
+  const root = parseInt($("eKey").value, 10) + 48;
+  earTarget = { deg, root, midi: root + deg };
+  $("eTarget").textContent = DEGREE_LABEL[deg] || deg + " semitones up";
+  $("eStatus").textContent = "Root played. Find the note in your head, then press Listen.";
+  $("eListen").disabled = false; $("eReveal").disabled = false;
+  Engine.playNote(root, Engine.now() + 0.1, 1.2, 0.17);
+  $("eNote").innerHTML = "";
+});
+$("eRoot").addEventListener("click", () => {
+  if (!earTarget || needMic("eStatus")) return;
+  Engine.playNote(earTarget.root, Engine.now() + 0.05, 1.2, 0.17);
+});
+$("eReveal").addEventListener("click", () => {
+  if (!earTarget) return;
+  const t = Engine.now() + 0.05;
+  Engine.playNote(earTarget.root, t, 0.6, 0.15);
+  Engine.playNote(earTarget.midi, t + 0.7, 1.1, 0.17);
+  $("eNote").innerHTML = "<strong>Answer:</strong> " + noteName(earTarget.midi) + " against a root of " + noteName(earTarget.root) + ".";
+});
+$("eListen").addEventListener("click", () => {
+  if (!earTarget || needMic("eStatus")) return;
+  $("eListen").disabled = true;
+  $("eStatus").textContent = "Listening \u2014 sing the note and hold it.";
+  Engine.startRecording();
+  setTimeout(() => {
+    const rec = Engine.stopRecording();
+    $("eListen").disabled = false;
+    if (!rec){ $("eStatus").textContent = "Stopped."; return; }
+    const held = analyseHeld(rec.frames, 0.5);
+    if (!held){ $("eStatus").textContent = "No steady note heard. Sing a little louder and hold it for a second."; return; }
+    let cents = (held.midi - earTarget.midi) * 100;
+    const octaves = Math.round(cents / 1200);
+    const folded = cents - octaves * 1200;            // same note in another octave still counts
+    earStats.n++; earStats.sum += Math.abs(folded);
+    $("eLast").innerHTML = fmtSigned(folded) + ' <small>cents</small>';
+    $("eLast").style.color = errColour(Math.abs(folded), 20);
+    $("eAvg").innerHTML = Math.round(earStats.sum / earStats.n) + ' <small>cents</small>';
+    $("eTries").textContent = earStats.n;
+    const a = Math.abs(folded);
+    $("eStatus").textContent = a <= 20 ? "That is the note." : a <= 50 ? "Close \u2014 " + (folded > 0 ? "a touch sharp." : "a touch flat.") : (folded > 0 ? "Sharp." : "Flat.");
+    $("eNote").innerHTML = "You sang " + noteName(held.midi) + "; the target was " + noteName(earTarget.midi) +
+      (octaves !== 0 ? " (you sang it " + Math.abs(octaves) + " octave" + (Math.abs(octaves) === 1 ? "" : "s") + (octaves > 0 ? " up" : " down") + ", which is counted as correct)" : "") + ".";
+  }, 3600);
+});
+
+/* ---- sing a phrase back from memory ---- */
+let backPhrase = null;
+$("bNew").addEventListener("click", () => {
+  if (needMic("bStatus")) return;
+  const pool = SCALES[$("bScale").value] || SCALES.minpent;
+  const n = parseInt($("bLen").value, 10);
+  const root = parseInt($("bKey").value, 10) + 48;
+  const deg = [];
+  for (let i = 0; i < n; i++){
+    let d, guard = 0;
+    do { d = pool[Math.floor(Math.random() * pool.length)] + (Math.random() < 0.22 ? 12 : 0); guard++; }
+    while (guard < 8 && i > 0 && d === deg[i - 1]);
+    deg.push(d);
+  }
+  const ex = { name: "Sung back", deg };
+  backPhrase = { ex, root, targets: buildTargets(ex, root, 92, 0) };
+  backPhrase.total = backPhrase.targets[backPhrase.targets.length - 1].t1;
+  $("bSteps").innerHTML = "";
+  $("bStatus").textContent = "Listen once, then press “Sing it back”.";
+  $("bHear").disabled = false; $("bSing").disabled = false;
+  playTargets(backPhrase.targets, Engine.now() + 0.2, 0.17);
+});
+$("bHear").addEventListener("click", () => {
+  if (!backPhrase || needMic("bStatus")) return;
+  playTargets(backPhrase.targets, Engine.now() + 0.1, 0.17);
+});
+$("bSing").addEventListener("click", () => {
+  if (!backPhrase || needMic("bStatus")) return;
+  $("bSing").disabled = true; $("bHear").disabled = true;
+  const beat = 60 / 92, t = Engine.now() + 0.15;
+  for (let i = 0; i < 4; i++) Engine.click(t + i * beat, i === 0);
+  $("bStatus").textContent = "Counting you in\u2026";
+  setTimeout(() => {
+    Engine.startRecording();
+    $("bStatus").textContent = "Sing it back.";
+  }, Math.max(0, (t + 4 * beat - Engine.now()) * 1000));
+  setTimeout(() => {
+    const rec = Engine.stopRecording();
+    $("bSing").disabled = false; $("bHear").disabled = false;
+    if (!rec) return;
+    const res = gradeAttempt(backPhrase.targets, rec.frames, UI.tol);
+    renderResult(res, backPhrase.targets, UI.tol, { table: $("bTable"), cols: 5 });
+    renderSteps($("bSteps"), backPhrase.targets, -1);
+    if (res.ok){
+      $("bStatus").textContent = res.score + "% of the notes inside " + UI.tol + " cents, average miss " + Math.round(res.meanAbs) + " cents.";
+      logAttempt("Sing back " + backPhrase.ex.deg.length + " notes", NAMES[parseInt($("bKey").value, 10)] + "3", res.score, res.meanAbs);
+    } else $("bStatus").textContent = res.reason;
+  }, Math.max(0, (t + 4 * beat + backPhrase.total + 0.8 - Engine.now()) * 1000));
+});
+
+/* ==================================================================== HOLD */
+let hLive = null, hTimers = [];
+function drawHoldLive(frames, target, total, label){
+  const lo = target - 3, hi = target + 3;
+  drawTrail($("hCanvas"), 260, {
+    frames, targets: [{ midi: target, t0: 0, t1: total }], tMin: 0, tMax: total,
+    midiMin: lo, midiMax: hi, minClarity: 0.6, xLabel: label
+  });
+}
+$("hGo").addEventListener("click", () => {
+  if (needMic("hStatus")) return;
+  hTimers.forEach(clearTimeout); hTimers = [];
+  const target = parseInt($("hNote").value, 10);
+  const total = parseFloat($("hSecs").value);
+  $("hGo").disabled = true; $("hAbort").disabled = false;
+  Engine.playNote(target, Engine.now() + 0.1, 1.5, 0.17);
+  $("hStatus").textContent = "Take the note\u2026";
+  hTimers.push(setTimeout(() => {
+    const rec = Engine.startRecording();
+    hLive = { target, total, t0: rec.t0 };
+    $("hStatus").textContent = "Hold it.";
+  }, 1750));
+  hTimers.push(setTimeout(() => {
+    const rec = Engine.stopRecording();
+    hLive = null;
+    $("hGo").disabled = false; $("hAbort").disabled = true;
+    if (!rec) return;
+    const voiced = rec.frames.filter(f => f.hz > 0 && f.clarity >= 0.65 && f.rms > 0.006);
+    drawHoldLive(rec.frames, target, total, "finished");
+    if (voiced.length < 20){
+      $("hStatus").textContent = "Not enough steady voice to measure.";
+      ["hCentre", "hSteady", "hRate", "hDepth", "hHeld"].forEach(id => $(id).textContent = "\u2014");
+      $("hAdvice").textContent = "Sing a little louder, or move closer to the microphone, and hold a single note without sliding.";
+      return;
+    }
+    const centre = median(voiced.map(f => f.midi));
+    const cents = voiced.map(f => (f.midi - centre) * 100);
+    const mad = median(cents.map(c => Math.abs(c)));
+    const held = voiced[voiced.length - 1].t - voiced[0].t;
+
+    const vb = analyseVibrato(cents, held);
+    const rate = vb.rate, depth = vb.depth, hasVib = vb.present;
+
+    $("hCentre").innerHTML = noteName(centre) + ' <small>' + fmtSigned((centre - target) * 100) + " cents vs target</small>";
+    $("hSteady").innerHTML = "\u00b1" + Math.round(mad) + ' <small>cents typical</small>';
+    $("hSteady").style.color = errColour(mad, 18);
+    $("hRate").innerHTML = hasVib ? rate.toFixed(1) + ' <small>Hz</small>' : '<small>straight tone</small>';
+    $("hDepth").innerHTML = hasVib ? Math.round(depth) + ' <small>cents peak to peak</small>' : "\u2014";
+    $("hHeld").innerHTML = held.toFixed(1) + ' <small>seconds</small>';
+    $("hStatus").textContent = "Measured.";
+
+    const bits = [];
+    const off = (centre - target) * 100;
+    if (Math.abs(off) > 25) bits.push("Your centre sat " + Math.abs(Math.round(off)) + " cents " + (off > 0 ? "above" : "below") + " the note you were given, so the whole hold was in the wrong place even where it was steady.");
+    if (mad > 25) bits.push("The note wandered by about \u00b1" + Math.round(mad) + " cents. Breath pressure is the usual cause \u2014 try it again at half the volume.");
+    if (hasVib) bits.push("Vibrato at " + rate.toFixed(1) + " Hz, " + Math.round(depth) + " cents peak to peak. As a rough guide sung vibrato tends to sit around 5 to 7 Hz and 60 to 200 cents wide, though style varies this a lot \u2014 treat it as a number to track over time rather than a target to hit.");
+    else bits.push("No clear vibrato detected, which is a straight tone. For soul phrasing, practise starting straight and opening into vibrato in the last second of the hold.");
+    $("hAdvice").textContent = bits.join(" ");
+  }, 1750 + total * 1000 + 250));
+});
+$("hAbort").addEventListener("click", () => {
+  hTimers.forEach(clearTimeout); hTimers = [];
+  Engine.stopRecording(); hLive = null;
+  $("hGo").disabled = false; $("hAbort").disabled = true;
+  $("hStatus").textContent = "Stopped.";
+});
+
+/* ===================================================================== LOG */
+function logAttempt(drill, key, score, meanAbs){
+  if (!isFinite(meanAbs)) return;
+  store.log.push({ ts: Date.now(), drill, key, score, mean: Math.round(meanAbs) });
+  if (store.log.length > 400) store.log.splice(0, store.log.length - 400);
+  save();
+  if (UI.tab === "log") renderLog();
+}
+function renderLog(){
+  const L = store.log;
+  $("lCount").textContent = L.length;
+  if (L.length){
+    const means = L.map(e => e.mean);
+    $("lMean").innerHTML = Math.round(means.reduce((a, b) => a + b, 0) / means.length) + ' <small>cents</small>';
+    const best = L.reduce((a, b) => (b.score > a.score || (b.score === a.score && b.mean < a.mean)) ? b : a);
+    $("lBest").innerHTML = best.score + '<small>% \u00b7 ' + best.mean + " cents</small>";
+    if (L.length >= 4){
+      const last = L.slice(-10), half = Math.floor(last.length / 2);
+      const a = last.slice(0, half).reduce((s, e) => s + e.mean, 0) / half;
+      const b = last.slice(half).reduce((s, e) => s + e.mean, 0) / (last.length - half);
+      const d = Math.round(b - a);
+      $("lTrend").innerHTML = (d < 0 ? "\u2212" + Math.abs(d) : "+" + d) + ' <small>cents ' + (d < 0 ? "better" : d > 0 ? "worse" : "flat") + "</small>";
+      $("lTrend").style.color = d < -2 ? CSS("--good") : d > 2 ? CSS("--off") : "";
+    } else $("lTrend").innerHTML = '<small>need a few more</small>';
+  } else {
+    ["lMean", "lBest", "lTrend"].forEach(id => $(id).textContent = "\u2014");
+  }
+
+  const { ctx, w, h } = fitCanvas($("lCanvas"), 170);
+  const pad = { l: 36, r: 10, t: 12, b: 22 };
+  const pts = L.slice(-60);
+  const maxY = Math.max(60, Math.ceil(Math.max.apply(null, pts.length ? pts.map(p => p.mean) : [60]) / 10) * 10);
+  for (let g = 0; g <= maxY; g += Math.max(10, Math.round(maxY / 4 / 10) * 10)){
+    const y = pad.t + (1 - g / maxY) * (h - pad.t - pad.b);
+    ctx.strokeStyle = CSS("--line"); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(pad.l, y + 0.5); ctx.lineTo(w - pad.r, y + 0.5); ctx.stroke();
+    ctx.fillStyle = CSS("--muted-2"); ctx.font = "10px " + CSS("--mono");
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    ctx.fillText(g + "\u00a2", pad.l - 6, y);
+  }
+  if (pts.length > 1){
+    const X = i => pad.l + i / (pts.length - 1) * (w - pad.l - pad.r);
+    const Y = v => pad.t + (1 - clamp(v / maxY, 0, 1)) * (h - pad.t - pad.b);
+    ctx.beginPath();
+    pts.forEach((p, i) => { const x = X(i), y = Y(p.mean); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.lineTo(X(pts.length - 1), h - pad.b); ctx.lineTo(X(0), h - pad.b); ctx.closePath();
+    ctx.fillStyle = "rgba(227,163,60,.12)"; ctx.fill();
+    ctx.beginPath();
+    pts.forEach((p, i) => { const x = X(i), y = Y(p.mean); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.strokeStyle = CSS("--brass"); ctx.lineWidth = 2; ctx.stroke();
+    const lastP = pts[pts.length - 1];
+    ctx.fillStyle = CSS("--brass");
+    ctx.beginPath(); ctx.arc(X(pts.length - 1), Y(lastP.mean), 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = CSS("--muted-2"); ctx.font = "10px " + CSS("--mono");
+    ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillText("average miss per attempt \u2014 lower is better", pad.l, h - pad.b + 5);
+  } else {
+    ctx.fillStyle = CSS("--muted-2"); ctx.font = "12px " + CSS("--body");
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("Graded attempts will chart here", w / 2, h / 2);
+  }
+
+  const tb = $("lTable").querySelector("tbody");
+  tb.innerHTML = "";
+  if (!L.length){
+    const tr = document.createElement("tr"), td = document.createElement("td");
+    td.colSpan = 5; td.className = "empty"; td.textContent = "No attempts recorded yet.";
+    tr.appendChild(td); tb.appendChild(tr);
+  } else {
+    L.slice().reverse().slice(0, 40).forEach(e => {
+      const tr = document.createElement("tr");
+      [new Date(e.ts).toLocaleString(), e.drill, e.key, e.score + "%", e.mean + " cents"].forEach((v, i) => {
+        const td = document.createElement("td");
+        if (i >= 3) td.className = "num";
+        td.textContent = v;
+        tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+  }
+}
+$("lCopy").addEventListener("click", async () => {
+  const rows = [["when", "drill", "key", "in_tune_percent", "avg_miss_cents"]]
+    .concat(store.log.map(e => [new Date(e.ts).toISOString(), e.drill, e.key, e.score, e.mean]));
+  const csv = rows.map(r => r.map(c => /[",\n]/.test(String(c)) ? '"' + String(c).replace(/"/g, '""') + '"' : String(c)).join(",")).join("\n");
+  try { await navigator.clipboard.writeText(csv); $("lMsg").textContent = "Copied " + store.log.length + " rows."; }
+  catch (e) { $("lMsg").textContent = "Could not reach the clipboard. Select the table and copy it by hand."; }
+});
+$("lClear").addEventListener("click", () => {
+  if (!store.log.length){ $("lMsg").textContent = "Nothing to clear."; return; }
+  const n = store.log.length;
+  store.log = []; save(); renderLog();
+  $("lMsg").textContent = "Cleared " + n + " attempts.";
+});
+
+/* ==================================================================== boot */
+function snap(){
+  try {
+    const hot = self.claude && self.claude.hot;
+    if (hot && hot.snapshot) hot.snapshot(() => ({
+      tab: UI.tab, key: $("pKey").value, oct: $("pOct").value, tempo: UI.tempo,
+      tol: UI.tol, cat: UI.cat, ex: UI.ex, mKey: $("mKey").value, mScale: $("mScale").value,
+      eKey: $("eKey").value, bKey: $("bKey").value, hNote: $("hNote").value
+    }));
+  } catch (e) {}
+}
+function start(d){
+  d = d || {};
+  if (d.cat && EXERCISES[d.cat]) UI.cat = d.cat;
+  if (typeof d.ex === "number") UI.ex = d.ex;
+  if (d.tempo) { UI.tempo = d.tempo; $("pTempo").value = String(d.tempo); }
+  if (d.tol) { UI.tol = d.tol; $("pTol").value = String(d.tol); }
+  $("pCat").value = UI.cat;
+  fillExercises();
+  if (d.key != null) $("pKey").value = d.key;
+  if (d.mKey != null) $("mKey").value = d.mKey;
+  if (d.mScale != null) $("mScale").value = d.mScale;
+  if (d.eKey != null) $("eKey").value = d.eKey;
+  if (d.bKey != null) $("bKey").value = d.bKey;
+  if (d.hNote != null) $("hNote").value = d.hNote;
+  fillOctaves();
+  if (d.oct != null) { $("pOct").value = d.oct; UI.oct = parseInt(d.oct, 10); }
+  $("pTempoVal").textContent = UI.tempo + " bpm";
+  refreshPhrase();
+  renderRange();
+  renderLog();
+  showTab(d.tab || "mirror");
+  if (store.range) $("rSaved").textContent = "Saved range: " + noteName(store.range.low) + " to " + noteName(store.range.high) + ".";
+  window.addEventListener("resize", () => {
+    if (UI.tab === "range") renderRange();
+    if (UI.tab === "log") renderLog();
+    if (UI.tab === "phrases") refreshPhrase();
+  });
+}
+function loop(){
+  if (Engine.live){
+    updateMeter();
+    if (UI.tab === "mirror") drawMirror();
+    else if (UI.tab === "range"){ updateRange(); renderRange(); }
+    else if (UI.tab === "phrases" && pLive) drawPhraseLive();
+    else if (UI.tab === "hold" && hLive){
+      const fr = Engine.frames.filter(f => f.t >= hLive.t0).map(f => ({ t: f.t - hLive.t0, hz: f.hz, midi: f.midi, clarity: f.clarity }));
+      drawHoldLive(fr, hLive.target, hLive.total, "holding \u2014 " + Math.max(0, hLive.total - (Engine.clock() - hLive.t0)).toFixed(1) + " s left");
+    }
+  }
+  requestAnimationFrame(loop);
+}
+(function boot(){
+  const hot = self.claude && self.claude.hot;
+  if (hot && hot.ready) hot.ready(start); else start({});
+})();
+</script>
+</body>
+</html>

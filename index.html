@@ -77,6 +77,8 @@ main{flex:1;min-height:0;overflow-y:auto}
 select,input[type=number],input[type=text]{background:var(--panel-2);border:1px solid var(--line-2);
   border-radius:7px;padding:7px 9px;min-width:0}
 input[type=range]{accent-color:var(--brass);width:150px}
+label.check{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--ink-2);cursor:pointer;user-select:none;white-space:nowrap}
+label.check input{accent-color:var(--brass);width:15px;height:15px;cursor:pointer;margin:0}
 
 .btn{background:var(--panel-3);border:1px solid var(--line-2);border-radius:7px;padding:8px 15px;
   cursor:pointer;font-weight:600;transition:background .12s,border-color .12s}
@@ -254,9 +256,11 @@ hr.sep{border:none;border-top:1px solid var(--line);margin:14px 0}
         <button class="btn" id="mRefScale">Play the scale</button>
         <button class="btn" id="mRefArp">Root and fifth</button>
         <button class="btn ghost" id="mRefClear">Clear target</button>
+        <label class="check" for="mRefHide"><input type="checkbox" id="mRefHide"> Don't name it</label>
         <span class="mic-msg" id="mRefMsg">Pick a note and press Give me the note.</span>
       </div>
       <canvas id="mCanvas" height="300" aria-label="Live pitch trail"></canvas>
+      <p class="hint"><strong>Ear training:</strong> set the note to <em>Random each time</em> and tick <em>Don't name it</em>. You then get an unpredictable note with no clue on screen, so you have to find it by ear rather than by aiming; the verdict names it afterwards. Random draws from your measured range, and keeps to the scale above if one is chosen.</p>
       <p class="hint"><strong>Where to start:</strong> press <em>Give me the note</em>, wait for the tone to stop, then sing it. You get a live reading while you hold it and a verdict for the attempt when you stop. <em>Hold it under me</em> keeps the tone sounding instead, which only works on headphones. Once matching single notes is comfortable, move to Runs &amp; phrases, which grades every note of a run.</p>
       <p class="hint"><strong>Reading it:</strong> a flat horizontal line is a steady note; a gentle wave is vibrato; a ramp into a line is a scoop. Lit rows are notes in the chosen key, so a run that lands between rows is a run that is smearing.</p>
     </div>
@@ -1209,6 +1213,9 @@ function clearRef(){
 }
 (function fillRefNotes(){
   const sel = $("mRefNote");
+  const r = document.createElement("option");
+  r.value = "rand"; r.textContent = "Random each time";
+  sel.appendChild(r);
   for (let m = 36; m <= 76; m++){
     const o = document.createElement("option");
     o.value = String(m);
@@ -1217,7 +1224,37 @@ function clearRef(){
   }
   sel.value = "48";
 })();
-function refNote(){ return parseInt($("mRefNote").value, 10); }
+/* A fixed note lets you anticipate it, which trains aiming rather than hearing.
+   Random draws from your measured range, keeps to the chosen scale if there is
+   one, and never repeats the note you have just had. */
+let lastRandom = null;
+function randomNote(){
+  const lo = store.range ? clamp(store.range.low, 36, 76) : 40;
+  const hi = store.range ? clamp(store.range.high, 36, 76) : 64;
+  const set = mirrorScaleSet();
+  let pool = [];
+  for (let m = Math.min(lo, hi); m <= Math.max(lo, hi); m++){
+    if (!set.size || set.has(((m % 12) + 12) % 12)) pool.push(m);
+  }
+  if (pool.length < 2){
+    pool = [];
+    for (let m = Math.min(lo, hi); m <= Math.max(lo, hi); m++) pool.push(m);
+  }
+  if (!pool.length) return 48;
+  if (pool.length === 1) return (lastRandom = pool[0]);
+  let m;
+  do { m = pool[Math.floor(Math.random() * pool.length)]; } while (m === lastRandom);
+  return (lastRandom = m);
+}
+function refNote(){
+  const v = $("mRefNote").value;
+  return v === "rand" ? randomNote() : parseInt(v, 10);
+}
+/* With the name withheld you cannot read the answer off the screen before you
+   sing; it is given back in the verdict. */
+let revealed = true;
+function nameHidden(){ return $("mRefHide").checked && !revealed; }
+function tname(m){ return nameHidden() ? "that note" : noteName(m); }
 function refReady(){
   if (Engine.live) return true;
   $("mRefMsg").textContent = "Start the microphone first, using the button at the top.";
@@ -1229,20 +1266,23 @@ $("mRefGive").addEventListener("click", () => {
   const m = refNote();
   mirrorTarget = m;
   mAttempt = null;
+  revealed = !$("mRefHide").checked;
   Engine.playNote(m, Engine.now() + 0.08, 1.5, 0.17);
   $("mRefMsg").textContent = "Listen\u2026";
   refTimers.push(setTimeout(() => {
-    $("mRefMsg").textContent = "Now sing " + noteName(m) + ".";
+    $("mRefMsg").textContent = nameHidden() ? "Now sing it back." : "Now sing " + noteName(m) + ".";
   }, 1700));
 });
-$("mRefClear").addEventListener("click", clearRef);
+$("mRefClear").addEventListener("click", () => { revealed = true; clearRef(); });
+$("mRefHide").addEventListener("change", () => { if (!$("mRefHide").checked) revealed = true; });
 $("mRefPlay").addEventListener("click", () => {
-  if (Engine.tone){ stopSound(); $("mRefMsg").textContent = "Tone off. Target is still " + noteName(mirrorTarget) + " \u2014 sing it."; return; }
+  if (Engine.tone){ stopSound(); $("mRefMsg").textContent = "Tone off. Target is still " + tname(mirrorTarget) + " \u2014 sing it."; return; }
   if (!refReady()) return;
   const m = refNote();
   Engine.startTone(m);
   mirrorTarget = m;
   mAttempt = null;
+  revealed = true;
   $("mRefPlay").textContent = "Stop the tone";
   $("mRefMsg").textContent = "Holding " + noteName(m) + " under you. Headphones only \u2014 on speakers the page hears this tone, not you.";
 });
@@ -1292,6 +1332,12 @@ $("mRefArp").addEventListener("click", () => {
 $("mRefNote").addEventListener("change", () => {
   const playing = !!Engine.tone;
   stopSound();
+  revealed = true;
+  if ($("mRefNote").value === "rand"){
+    mirrorTarget = null; mAttempt = null;
+    $("mRefMsg").textContent = "Random: a different note each time you press Give me the note.";
+    return;
+  }
   mirrorTarget = refNote();
   mAttempt = null;
   if (playing) $("mRefPlay").click();
@@ -1316,7 +1362,7 @@ function drawMirror(){
     const cents = tgt != null ? (shown - tgt) * 100 : (shown - near) * 100;
     const tol = tgt != null ? 20 : 15;
     $("mNote").textContent = noteName(near);
-    $("mHz").textContent = fresh.hz.toFixed(1) + " Hz" + (tgt != null ? "  \u00b7  against " + noteName(tgt) : "");
+    $("mHz").textContent = fresh.hz.toFixed(1) + " Hz" + (tgt != null ? "  \u00b7  against " + tname(tgt) : "");
     $("mCents").textContent = fmtSigned(cents) + " cents" + (tgt != null && Math.abs(cents) > 150 ? "  (wrong note)" : "");
     $("mCents").style.color = errColour(Math.abs(cents), tol);
     const nd = $("mNeedle");
@@ -1342,6 +1388,7 @@ function drawMirror(){
     } else if (mAttempt && mAttempt.last != null && nowT - mAttempt.last > 0.4){
       if (mAttempt.vals.length >= 20){
         const c = median(mAttempt.vals), a = Math.abs(c);
+        revealed = true;                       // the verdict names it, whatever was hidden
         $("mRefMsg").textContent = a <= 15
           ? "That attempt: in tune on " + noteName(tgt) + "."
           : "That attempt: " + Math.round(a) + " cents " + (c > 0 ? "sharp" : "flat") + " of " + noteName(tgt) +
@@ -1364,7 +1411,7 @@ function drawMirror(){
     frames: all, tMin: now - secs, tMax: now, midiMin: lo, midiMax: hi,
     targets: tgt != null ? [{ midi: tgt, t0: now - secs, t1: now }] : null,
     scaleSet: mirrorScaleSet(),
-    xLabel: tgt != null ? "target " + noteName(tgt) : secs + " s window"
+    xLabel: tgt != null ? "target " + tname(tgt) : secs + " s window"
   });
 }
 

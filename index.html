@@ -203,7 +203,7 @@ hr.sep{border:none;border-top:1px solid var(--line);margin:14px 0}
   <!-- ============ MIRROR ============ -->
   <section id="p-mirror" role="tabpanel" aria-labelledby="tab-mirror">
     <div class="wrap" style="padding:0;gap:16px">
-    <p class="lede">Watch what your voice actually does inside a note. The trail draws one dot every 21&nbsp;ms, so scoops, bends and vibrato show up as shape rather than as a single number.</p>
+    <p class="lede"><strong>Press Hold a note below, sing it back, and watch the trail.</strong> While a reference is sounding, the big number is how far you are from <em>that</em> note, not from the nearest one &mdash; so it tells you whether you found the right note, not merely a note. Use headphones, or the page will hear its own tone and draw it as your voice.</p>
     <div class="card">
       <div class="readout">
         <span class="note-big" id="mNote">&mdash;</span>
@@ -244,7 +244,18 @@ hr.sep{border:none;border-top:1px solid var(--line);margin:14px 0}
         </div>
         <button class="btn ghost" id="mClear">Clear trail</button>
       </div>
+      <div class="row" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
+        <div class="field">
+          <label for="mRefNote">Reference note</label>
+          <select id="mRefNote"></select>
+        </div>
+        <button class="btn primary" id="mRefPlay">Hold a note</button>
+        <button class="btn" id="mRefScale">Play the scale</button>
+        <button class="btn" id="mRefArp">Play root and fifth</button>
+        <span class="mic-msg" id="mRefMsg">Nothing sounding. Pick a note and press Hold a note.</span>
+      </div>
       <canvas id="mCanvas" height="300" aria-label="Live pitch trail"></canvas>
+      <p class="hint"><strong>Where to start:</strong> hold a note, match it, then press Play the scale and follow it up and down. Once that is comfortable, go to Runs &amp; phrases, which grades every note of a run instead of showing it live.</p>
       <p class="hint"><strong>Reading it:</strong> a flat horizontal line is a steady note; a gentle wave is vibrato; a ramp into a line is a scoop. Lit rows are notes in the chosen key, so a run that lands between rows is a run that is smearing.</p>
     </div>
     </div>
@@ -757,6 +768,32 @@ const Engine = {
     o.start(at); o.stop(at + dur + 0.05);
     return { o, g };
   },
+  tone: null,
+  startTone(midi){
+    if (!this.ctx) return;
+    this.stopTone();
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    if (this.wave) o.setPeriodicWave(this.wave); else o.type = "triangle";
+    o.frequency.value = midiToHz(midi);
+    const t = this.ctx.currentTime;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.13, t + 0.05);
+    o.connect(g); g.connect(this.ctx.destination);
+    o.start(t);
+    this.tone = { o: o, g: g, midi: midi };
+  },
+  stopTone(){
+    if (!this.tone || !this.ctx) return;
+    const o = this.tone.o, g = this.tone.g;
+    this.tone = null;
+    const t = this.ctx.currentTime;
+    try {
+      g.gain.cancelScheduledValues(t);
+      g.gain.setValueAtTime(Math.max(g.gain.value, 0.0001), t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+      o.stop(t + 0.15);
+    } catch (e) {}
+  },
   playDrone(midi, at, dur){
     if (!this.ctx) return null;
     const o = this.ctx.createOscillator(), g = this.ctx.createGain();
@@ -1149,6 +1186,81 @@ function mirrorScaleSet(){
 }
 let mirrorCleared = 0;
 $("mClear").addEventListener("click", () => { mirrorCleared = Engine.clock(); });
+
+/* Mirror needs something to aim at. While a reference sounds, mirrorTarget holds the
+   note being played, the trail draws it as a line, and the cents readout measures
+   against it instead of against whatever note happens to be nearest. */
+let mirrorTarget = null, refTimers = [];
+function clearRef(){
+  refTimers.forEach(clearTimeout); refTimers = [];
+  Engine.stopTone();
+  mirrorTarget = null;
+  $("mRefPlay").textContent = "Hold a note";
+  $("mRefMsg").textContent = "Nothing sounding. Pick a note and press Hold a note.";
+}
+(function fillRefNotes(){
+  const sel = $("mRefNote");
+  for (let m = 36; m <= 76; m++){
+    const o = document.createElement("option");
+    o.value = String(m);
+    o.textContent = noteName(m) + "   " + midiToHz(m).toFixed(1) + " Hz";
+    sel.appendChild(o);
+  }
+  sel.value = "48";
+})();
+function refNote(){ return parseInt($("mRefNote").value, 10); }
+function refReady(){
+  if (Engine.live) return true;
+  $("mRefMsg").textContent = "Start the microphone first, using the button at the top.";
+  return false;
+}
+$("mRefPlay").addEventListener("click", () => {
+  if (Engine.tone || refTimers.length){ clearRef(); return; }
+  if (!refReady()) return;
+  const m = refNote();
+  Engine.startTone(m);
+  mirrorTarget = m;
+  $("mRefPlay").textContent = "Stop";
+  $("mRefMsg").textContent = "Holding " + noteName(m) + ". Sing it; the number is how far off that note you are.";
+});
+$("mRefScale").addEventListener("click", () => {
+  clearRef();
+  if (!refReady()) return;
+  const root = refNote();
+  const key = $("mScale").value;
+  const sc = (SCALES[key] && SCALES[key].length) ? SCALES[key] : SCALES.minpent;
+  const up = sc.concat([12]);
+  const seq = up.concat(up.slice(0, -1).reverse());
+  const step = 0.8, t0 = Engine.now() + 0.2;
+  seq.forEach((d, i) => {
+    Engine.playNote(root + d, t0 + i * step, step * 0.88, 0.16);
+    refTimers.push(setTimeout(() => {
+      mirrorTarget = root + d;
+      $("mRefMsg").textContent = "Scale from " + noteName(root) + " \u2014 now on " + noteName(root + d) + ".";
+    }, Math.max(0, (t0 + i * step - Engine.now()) * 1000)));
+  });
+  refTimers.push(setTimeout(clearRef, Math.max(0, (t0 + seq.length * step - Engine.now()) * 1000)));
+  $("mRefPlay").textContent = "Stop";
+  $("mRefMsg").textContent = "Playing the scale. Sing along with it.";
+});
+$("mRefArp").addEventListener("click", () => {
+  clearRef();
+  if (!refReady()) return;
+  const root = refNote();
+  const seq = [0, 7, 12, 7, 0];
+  const step = 0.9, t0 = Engine.now() + 0.2;
+  seq.forEach((d, i) => {
+    Engine.playNote(root + d, t0 + i * step, step * 0.88, 0.16);
+    refTimers.push(setTimeout(() => {
+      mirrorTarget = root + d;
+      $("mRefMsg").textContent = "Now on " + noteName(root + d) + ".";
+    }, Math.max(0, (t0 + i * step - Engine.now()) * 1000)));
+  });
+  refTimers.push(setTimeout(clearRef, Math.max(0, (t0 + seq.length * step - Engine.now()) * 1000)));
+  $("mRefPlay").textContent = "Stop";
+  $("mRefMsg").textContent = "Root, fifth, octave and back. The widest jumps are the ones that drift.";
+});
+$("mRefNote").addEventListener("change", () => { if (Engine.tone){ clearRef(); $("mRefPlay").click(); } });
 function drawMirror(){
   const secs = parseFloat($("mSecs").value);
   const all = Engine.recent(secs).filter(f => f.t >= mirrorCleared);
@@ -1156,16 +1268,18 @@ function drawMirror(){
   const last = voiced.length ? voiced[voiced.length - 1] : null;
   const fresh = last && (Engine.clock() - last.t) < 0.25 ? last : null;
 
+  const tgt = mirrorTarget;
   if (fresh){
     const near = Math.round(fresh.midi);
-    const cents = (fresh.midi - near) * 100;
+    const cents = tgt != null ? (fresh.midi - tgt) * 100 : (fresh.midi - near) * 100;
+    const tol = tgt != null ? 20 : 15;
     $("mNote").textContent = noteName(near);
-    $("mHz").textContent = fresh.hz.toFixed(1) + " Hz";
-    $("mCents").textContent = fmtSigned(cents) + " cents";
-    $("mCents").style.color = errColour(Math.abs(cents), 15);
+    $("mHz").textContent = fresh.hz.toFixed(1) + " Hz" + (tgt != null ? "  \u00b7  against " + noteName(tgt) : "");
+    $("mCents").textContent = fmtSigned(cents) + " cents" + (tgt != null && Math.abs(cents) > 150 ? "  (wrong note)" : "");
+    $("mCents").style.color = errColour(Math.abs(cents), tol);
     const nd = $("mNeedle");
     nd.style.left = clamp(50 + cents / 2, 2, 98) + "%";
-    nd.style.background = errColour(Math.abs(cents), 15);
+    nd.style.background = errColour(Math.abs(cents), tol);
   } else {
     $("mNote").textContent = "\u2014";
     $("mHz").textContent = micState === "live" ? "waiting for a note" : "\u2014";
@@ -1176,16 +1290,19 @@ function drawMirror(){
   }
 
   let lo = 48, hi = 62;
-  if (voiced.length){
+  if (voiced.length || tgt != null){
     let a = Infinity, b = -Infinity;
     for (const f of voiced){ if (f.midi < a) a = f.midi; if (f.midi > b) b = f.midi; }
+    if (tgt != null){ if (tgt < a) a = tgt; if (tgt > b) b = tgt; }
     const mid = (a + b) / 2, spread = Math.max(11, b - a + 5);
     lo = Math.floor(mid - spread / 2); hi = Math.ceil(mid + spread / 2);
   }
   const now = Engine.clock();
   drawTrail($("mCanvas"), 300, {
     frames: all, tMin: now - secs, tMax: now, midiMin: lo, midiMax: hi,
-    scaleSet: mirrorScaleSet(), xLabel: secs + " s window"
+    targets: tgt != null ? [{ midi: tgt, t0: now - secs, t1: now }] : null,
+    scaleSet: mirrorScaleSet(),
+    xLabel: tgt != null ? "target " + noteName(tgt) : secs + " s window"
   });
 }
 

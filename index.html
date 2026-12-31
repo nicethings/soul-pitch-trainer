@@ -279,6 +279,7 @@ hr.sep{border:none;border-top:1px solid var(--line);margin:14px 0}
         <button class="btn" id="rStop" disabled>Stop</button>
         <button class="btn ghost" id="rReset">Reset</button>
       </div>
+      <p class="mic-msg" id="rLive" style="margin-top:10px">Not measuring.</p>
       <p class="hint" id="rGuide"><strong>How:</strong> start on a comfortable note, slide slowly down to your lowest usable note, then slide slowly up to your highest. Full voice and falsetto both count; stop before anything hurts.</p>
       <div class="tiles" style="margin-top:14px">
         <div class="tile"><div class="k">Lowest held</div><div class="v" id="rLow">&mdash;</div></div>
@@ -1462,17 +1463,23 @@ $("rStart").addEventListener("click", () => {
   if (!Engine.live){ $("rGuide").innerHTML = "<strong>Start the microphone first</strong> using the button at the top of the page."; return; }
   rangeRun = { low: null, high: null, held: [], run: [], active: true };
   $("rStart").disabled = true; $("rStop").disabled = false;
+  $("rLive").textContent = "Listening\u2026";
   $("rGuide").innerHTML = "<strong>Measuring.</strong> Slide slowly down to your lowest usable note, then slowly up to your highest. Hold each end for about a second.";
   renderRange();
 });
 $("rStop").addEventListener("click", () => {
   if (rangeRun) rangeRun.active = false;
   $("rStart").disabled = false; $("rStop").disabled = true;
-  $("rGuide").innerHTML = "<strong>Done.</strong> Press Save to fit the drills to this range, or measure again.";
+  const got = rangeRun && rangeRun.held.length;
+  $("rLive").textContent = got ? "Stopped. " + rangeRun.held.length + " notes held." : "Stopped. Nothing was counted.";
+  $("rGuide").innerHTML = got
+    ? "<strong>Done.</strong> Press Save to fit the drills to this range, or measure again."
+    : "<strong>Nothing was counted.</strong> Each note has to be held fairly steadily for about a second. Watch the line above while you sing: it says whether the sound is too quiet, too breathy, or still sliding.";
   renderRange();
 });
 $("rReset").addEventListener("click", () => {
   rangeRun = null; $("rStart").disabled = false; $("rStop").disabled = true;
+  $("rLive").textContent = "Not measuring.";
   $("rGuide").innerHTML = "<strong>How:</strong> start on a comfortable note, slide slowly down to your lowest usable note, then slide slowly up to your highest. Full voice and falsetto both count; stop before anything hurts.";
   $("rVerdict").textContent = "";
   renderRange();
@@ -1505,22 +1512,45 @@ $("rCompare").addEventListener("click", () => {
 });
 $("rClaimLow").value = store.claim.low; $("rClaimHigh").value = store.claim.high;
 
+/* The gates here used to be rms > 0.012 and clarity >= 0.72: roughly fifteen times
+   the level the detector itself needs, and strict enough to throw away the low notes
+   this is meant to measure, with no sign on screen of why nothing was counted. */
 function updateRange(){
   const r = rangeRun;
   if (!r || !r.active) return;
-  const fr = Engine.recent(1.2).filter(f => f.hz > 0 && f.clarity >= 0.72 && f.rms > 0.012);
-  if (fr.length < 28) return;                    // ~0.6 s of continuous voicing
-  const span = fr[fr.length - 1].t - fr[0].t;
-  if (span < 0.55) return;
-  const mids = fr.map(f => f.midi);
-  const med = median(mids);
-  let spread = 0;
-  for (const m of mids) spread = Math.max(spread, Math.abs(m - med));
-  if (spread > 0.9) return;                      // must be held, not sliding
-  const note = Math.round(med);
-  if (!r.held.includes(note)) r.held.push(note);
-  if (r.low == null || note < r.low) r.low = note;
-  if (r.high == null || note > r.high) r.high = note;
+  const win = Engine.recent(1.2);
+  const voiced = win.filter(f => f.hz > 0 && f.clarity >= 0.6 && f.rms > GATE_RMS);
+  let state;
+  if (!win.length){
+    state = "No audio reaching the page yet.";
+  } else if (voiced.length < 10){
+    const audible = win.filter(f => f.rms > GATE_RMS).length;
+    state = audible < 5
+      ? "Too quiet to read. Check the level meter at the top, or raise the input boost."
+      : "I can hear you, but it is too breathy or noisy to find a pitch. Try a rounder \u201cah\u201d.";
+  } else if (voiced.length < 22){
+    state = "Keep holding\u2026";
+  } else {
+    const span = voiced[voiced.length - 1].t - voiced[0].t;
+    const mids = voiced.map(f => f.midi);
+    const med = median(mids);
+    let spread = 0;
+    for (const m of mids) spread = Math.max(spread, Math.abs(m - med));
+    if (span < 0.45){
+      state = "Keep holding\u2026";
+    } else if (spread > 1.1){
+      state = "Still sliding. Stop on one note and hold it for about a second.";
+    } else {
+      const note = Math.round(med);
+      const isNew = !r.held.includes(note);
+      if (isNew) r.held.push(note);
+      if (r.low == null || note < r.low) r.low = note;
+      if (r.high == null || note > r.high) r.high = note;
+      state = (isNew ? "Counted " : "Holding ") + noteName(note) +
+              ". " + r.held.length + " note" + (r.held.length === 1 ? "" : "s") + " so far.";
+    }
+  }
+  $("rLive").textContent = state;
 }
 </script>
 

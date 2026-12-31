@@ -203,7 +203,7 @@ hr.sep{border:none;border-top:1px solid var(--line);margin:14px 0}
   <!-- ============ MIRROR ============ -->
   <section id="p-mirror" role="tabpanel" aria-labelledby="tab-mirror">
     <div class="wrap" style="padding:0;gap:16px">
-    <p class="lede"><strong>Press Hold a note below, sing it back, and watch the trail.</strong> While a reference is sounding, the big number is how far you are from <em>that</em> note, not from the nearest one &mdash; so it tells you whether you found the right note, not merely a note. Use headphones, or the page will hear its own tone and draw it as your voice.</p>
+    <p class="lede"><strong>Press Give me the note, listen, then sing it after the tone stops.</strong> The target stays set once the sound has gone, so the big number is how far you are from <em>that</em> note rather than from the nearest one, and you get a verdict for each attempt. Sing in the silence: while a tone is sounding, the microphone hears it too, and a tone is always perfectly in tune.</p>
     <div class="card">
       <div class="readout">
         <span class="note-big" id="mNote">&mdash;</span>
@@ -249,13 +249,15 @@ hr.sep{border:none;border-top:1px solid var(--line);margin:14px 0}
           <label for="mRefNote">Reference note</label>
           <select id="mRefNote"></select>
         </div>
-        <button class="btn primary" id="mRefPlay">Hold a note</button>
+        <button class="btn primary" id="mRefGive">Give me the note</button>
+        <button class="btn" id="mRefPlay">Hold it under me</button>
         <button class="btn" id="mRefScale">Play the scale</button>
-        <button class="btn" id="mRefArp">Play root and fifth</button>
-        <span class="mic-msg" id="mRefMsg">Nothing sounding. Pick a note and press Hold a note.</span>
+        <button class="btn" id="mRefArp">Root and fifth</button>
+        <button class="btn ghost" id="mRefClear">Clear target</button>
+        <span class="mic-msg" id="mRefMsg">Pick a note and press Give me the note.</span>
       </div>
       <canvas id="mCanvas" height="300" aria-label="Live pitch trail"></canvas>
-      <p class="hint"><strong>Where to start:</strong> hold a note, match it, then press Play the scale and follow it up and down. Once that is comfortable, go to Runs &amp; phrases, which grades every note of a run instead of showing it live.</p>
+      <p class="hint"><strong>Where to start:</strong> press <em>Give me the note</em>, wait for the tone to stop, then sing it. You get a live reading while you hold it and a verdict for the attempt when you stop. <em>Hold it under me</em> keeps the tone sounding instead, which only works on headphones. Once matching single notes is comfortable, move to Runs &amp; phrases, which grades every note of a run.</p>
       <p class="hint"><strong>Reading it:</strong> a flat horizontal line is a steady note; a gentle wave is vibrato; a ramp into a line is a scoop. Lit rows are notes in the chosen key, so a run that lands between rows is a run that is smearing.</p>
     </div>
     </div>
@@ -1190,13 +1192,20 @@ $("mClear").addEventListener("click", () => { mirrorCleared = Engine.clock(); })
 /* Mirror needs something to aim at. While a reference sounds, mirrorTarget holds the
    note being played, the trail draws it as a line, and the cents readout measures
    against it instead of against whatever note happens to be nearest. */
-let mirrorTarget = null, refTimers = [];
-function clearRef(){
+let mirrorTarget = null, refTimers = [], mAttempt = null;
+/* The target outlives the sound on purpose: you have to be able to sing against a
+   note in silence, which is both the useful drill and the only way the microphone
+   is not listening to our own reference tone. */
+function stopSound(){
   refTimers.forEach(clearTimeout); refTimers = [];
   Engine.stopTone();
+  $("mRefPlay").textContent = "Hold it under me";
+}
+function clearRef(){
+  stopSound();
   mirrorTarget = null;
-  $("mRefPlay").textContent = "Hold a note";
-  $("mRefMsg").textContent = "Nothing sounding. Pick a note and press Hold a note.";
+  mAttempt = null;
+  $("mRefMsg").textContent = "Pick a note and press Give me the note.";
 }
 (function fillRefNotes(){
   const sel = $("mRefNote");
@@ -1214,14 +1223,28 @@ function refReady(){
   $("mRefMsg").textContent = "Start the microphone first, using the button at the top.";
   return false;
 }
+$("mRefGive").addEventListener("click", () => {
+  stopSound();
+  if (!refReady()) return;
+  const m = refNote();
+  mirrorTarget = m;
+  mAttempt = null;
+  Engine.playNote(m, Engine.now() + 0.08, 1.5, 0.17);
+  $("mRefMsg").textContent = "Listen\u2026";
+  refTimers.push(setTimeout(() => {
+    $("mRefMsg").textContent = "Now sing " + noteName(m) + ".";
+  }, 1700));
+});
+$("mRefClear").addEventListener("click", clearRef);
 $("mRefPlay").addEventListener("click", () => {
-  if (Engine.tone || refTimers.length){ clearRef(); return; }
+  if (Engine.tone){ stopSound(); $("mRefMsg").textContent = "Tone off. Target is still " + noteName(mirrorTarget) + " \u2014 sing it."; return; }
   if (!refReady()) return;
   const m = refNote();
   Engine.startTone(m);
   mirrorTarget = m;
-  $("mRefPlay").textContent = "Stop";
-  $("mRefMsg").textContent = "Holding " + noteName(m) + ". Sing it; the number is how far off that note you are.";
+  mAttempt = null;
+  $("mRefPlay").textContent = "Stop the tone";
+  $("mRefMsg").textContent = "Holding " + noteName(m) + " under you. Headphones only \u2014 on speakers the page hears this tone, not you.";
 });
 $("mRefScale").addEventListener("click", () => {
   clearRef();
@@ -1239,8 +1262,11 @@ $("mRefScale").addEventListener("click", () => {
       $("mRefMsg").textContent = "Scale from " + noteName(root) + " \u2014 now on " + noteName(root + d) + ".";
     }, Math.max(0, (t0 + i * step - Engine.now()) * 1000)));
   });
-  refTimers.push(setTimeout(clearRef, Math.max(0, (t0 + seq.length * step - Engine.now()) * 1000)));
-  $("mRefPlay").textContent = "Stop";
+  refTimers.push(setTimeout(() => {
+    stopSound();
+    $("mRefMsg").textContent = "Scale finished. Target is " + noteName(root) + " \u2014 sing it, or pick another.";
+    mirrorTarget = root;
+  }, Math.max(0, (t0 + seq.length * step - Engine.now()) * 1000)));
   $("mRefMsg").textContent = "Playing the scale. Sing along with it.";
 });
 $("mRefArp").addEventListener("click", () => {
@@ -1256,29 +1282,46 @@ $("mRefArp").addEventListener("click", () => {
       $("mRefMsg").textContent = "Now on " + noteName(root + d) + ".";
     }, Math.max(0, (t0 + i * step - Engine.now()) * 1000)));
   });
-  refTimers.push(setTimeout(clearRef, Math.max(0, (t0 + seq.length * step - Engine.now()) * 1000)));
-  $("mRefPlay").textContent = "Stop";
+  refTimers.push(setTimeout(() => {
+    stopSound();
+    $("mRefMsg").textContent = "Finished. Target is " + noteName(root) + " \u2014 sing it.";
+    mirrorTarget = root;
+  }, Math.max(0, (t0 + seq.length * step - Engine.now()) * 1000)));
   $("mRefMsg").textContent = "Root, fifth, octave and back. The widest jumps are the ones that drift.";
 });
-$("mRefNote").addEventListener("change", () => { if (Engine.tone){ clearRef(); $("mRefPlay").click(); } });
+$("mRefNote").addEventListener("change", () => {
+  const playing = !!Engine.tone;
+  stopSound();
+  mirrorTarget = refNote();
+  mAttempt = null;
+  if (playing) $("mRefPlay").click();
+  else $("mRefMsg").textContent = "Target is " + noteName(mirrorTarget) + ". Press Give me the note to hear it.";
+});
 function drawMirror(){
   const secs = parseFloat($("mSecs").value);
   const all = Engine.recent(secs).filter(f => f.t >= mirrorCleared);
   const voiced = all.filter(f => f.hz > 0 && f.clarity >= 0.55);
   const last = voiced.length ? voiced[voiced.length - 1] : null;
-  const fresh = last && (Engine.clock() - last.t) < 0.25 ? last : null;
+  const nowT = Engine.clock();
+  const fresh = last && (nowT - last.t) < 0.25 ? last : null;
+  /* A number redrawn 47 times a second cannot be read while singing. Show the
+     median of the last 0.35 s instead; the needle still moves live. */
+  const steadyFrames = voiced.filter(f => nowT - f.t <= 0.35);
+  const steadyMidi = steadyFrames.length >= 6 ? median(steadyFrames.map(f => f.midi)) : null;
 
   const tgt = mirrorTarget;
   if (fresh){
-    const near = Math.round(fresh.midi);
-    const cents = tgt != null ? (fresh.midi - tgt) * 100 : (fresh.midi - near) * 100;
+    const shown = steadyMidi != null ? steadyMidi : fresh.midi;
+    const near = Math.round(shown);
+    const cents = tgt != null ? (shown - tgt) * 100 : (shown - near) * 100;
     const tol = tgt != null ? 20 : 15;
     $("mNote").textContent = noteName(near);
     $("mHz").textContent = fresh.hz.toFixed(1) + " Hz" + (tgt != null ? "  \u00b7  against " + noteName(tgt) : "");
     $("mCents").textContent = fmtSigned(cents) + " cents" + (tgt != null && Math.abs(cents) > 150 ? "  (wrong note)" : "");
     $("mCents").style.color = errColour(Math.abs(cents), tol);
     const nd = $("mNeedle");
-    nd.style.left = clamp(50 + cents / 2, 2, 98) + "%";
+    const live = tgt != null ? (fresh.midi - tgt) * 100 : (fresh.midi - Math.round(fresh.midi)) * 100;
+    nd.style.left = clamp(50 + live / 2, 2, 98) + "%";
     nd.style.background = errColour(Math.abs(cents), tol);
   } else {
     $("mNote").textContent = "\u2014";
@@ -1288,6 +1331,25 @@ function drawMirror(){
     $("mNeedle").style.left = "50%";
     $("mNeedle").style.background = CSS("--muted-2");
   }
+
+  /* One verdict per attempt, and only once our own tone has stopped, so the
+     reference is never graded in place of the voice. */
+  if (tgt != null){
+    if (fresh && !Engine.tone){
+      if (!mAttempt) mAttempt = { vals: [] };
+      mAttempt.vals.push((fresh.midi - tgt) * 100);
+      mAttempt.last = nowT;
+    } else if (mAttempt && mAttempt.last != null && nowT - mAttempt.last > 0.4){
+      if (mAttempt.vals.length >= 20){
+        const c = median(mAttempt.vals), a = Math.abs(c);
+        $("mRefMsg").textContent = a <= 15
+          ? "That attempt: in tune on " + noteName(tgt) + "."
+          : "That attempt: " + Math.round(a) + " cents " + (c > 0 ? "sharp" : "flat") + " of " + noteName(tgt) +
+            (a > 150 ? ", which is a different note." : ".") + " Press Give me the note and go again.";
+      }
+      mAttempt = null;
+    }
+  } else if (mAttempt) mAttempt = null;
 
   let lo = 48, hi = 62;
   if (voiced.length || tgt != null){

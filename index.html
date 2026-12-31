@@ -361,10 +361,12 @@ hr.sep{border:none;border-top:1px solid var(--line);margin:14px 0}
       </div>
       <div class="steps" id="pSteps"></div>
       <div class="row" style="margin-top:14px">
+        <button class="btn" id="pShuffle">Shuffle</button>
         <button class="btn" id="pHear">Hear it</button>
         <button class="btn primary" id="pGo">Hear it, then sing it</button>
         <button class="btn" id="pSingOnly">Sing it cold</button>
         <button class="btn" id="pAbort" disabled>Stop</button>
+        <label class="check" for="pShuffleEach"><input type="checkbox" id="pShuffleEach"> Shuffle each run</label>
         <span class="mic-msg" id="pStatus">Ready.</span>
       </div>
       <canvas id="pCanvas" height="300" aria-label="Your pitch against the target notes"></canvas>
@@ -908,6 +910,15 @@ function fitCanvas(c, cssH){
   return { ctx, w, h: cssH };
 }
 const CSS = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+/* Pick from a pool, never the same twice running: what makes a drill
+   unpredictable rather than merely varied. */
+function pickDifferent(pool, last){
+  if (!pool.length) return null;
+  if (pool.length === 1) return pool[0];
+  let v;
+  do { v = pool[Math.floor(Math.random() * pool.length)]; } while (v === last);
+  return v;
+}
 function errColour(absCents, tol){
   if (absCents <= tol) return CSS("--good");
   if (absCents <= tol * 2.2) return CSS("--near");
@@ -1158,8 +1169,13 @@ $("micBtn").addEventListener("click", async () => {
 });
 
 /* --------------------------------------------------------- key selects */
-function fillKeys(sel, val){
+function fillKeys(sel, val, withRandom){
   sel.innerHTML = "";
+  if (withRandom){
+    const r = document.createElement("option");
+    r.value = "rand"; r.textContent = "Random each time";
+    sel.appendChild(r);
+  }
   for (let i = 0; i < 12; i++){
     const o = document.createElement("option");
     o.value = String(i);
@@ -1168,9 +1184,32 @@ function fillKeys(sel, val){
   }
   sel.value = String(val == null ? 0 : val);
 }
-["mKey", "pKey", "eKey", "bKey"].forEach(id => fillKeys($(id), 9));
+["mKey", "pKey"].forEach(id => fillKeys($(id), 9));
+["eKey", "bKey"].forEach(id => fillKeys($(id), 9, true));
+let lastEarRoot = null, lastBackRoot = null, lastHold = null;
+const PCS = [0,1,2,3,4,5,6,7,8,9,10,11];
+/* A fixed root turns interval training into learning three absolute notes. */
+function earRootPc(){
+  if ($("eKey").value !== "rand") return parseInt($("eKey").value, 10);
+  return (lastEarRoot = pickDifferent(PCS, lastEarRoot));
+}
+function backRootPc(){
+  if ($("bKey").value !== "rand") return parseInt($("bKey").value, 10);
+  return (lastBackRoot = pickDifferent(PCS, lastBackRoot));
+}
+function holdTarget(){
+  if ($("hNote").value !== "rand") return parseInt($("hNote").value, 10);
+  const lo = store.range ? clamp(store.range.low, 36, 72) : 43;
+  const hi = store.range ? clamp(store.range.high, 36, 72) : 64;
+  const pool = [];
+  for (let m = Math.min(lo, hi); m <= Math.max(lo, hi); m++) pool.push(m);
+  return (lastHold = pickDifferent(pool, lastHold));
+}
 (function fillHoldNotes(){
   const sel = $("hNote");
+  const r = document.createElement("option");
+  r.value = "rand"; r.textContent = "Random each time";
+  sel.appendChild(r);
   for (let m = 36; m <= 72; m++){
     const o = document.createElement("option");
     o.value = String(m); o.textContent = noteName(m) + "  (" + midiToHz(m).toFixed(1) + " Hz)";
@@ -1876,9 +1915,26 @@ function runPhrase(mode){
     $("pAdvice").innerHTML = "<strong>" + ex.name + ".</strong> " + adviceFor(res, tol);
   }, Math.max(0, (singAt + total + 0.7 - Engine.now()) * 1000)));
 }
+/* Shuffle stays inside the chosen category: drilling runs should not suddenly
+   hand you a scale. It re-fits the octave to your measured range each time. */
+function shuffleDrill(){
+  const list = exList();
+  if (list.length > 1){
+    UI.ex = pickDifferent(list.map((_, i) => i), UI.ex);
+    $("pEx").value = String(UI.ex);
+  }
+  $("pKey").value = String(pickDifferent(PCS, parseInt($("pKey").value, 10)));
+  fillOctaves();
+  $("pOct").value = String(bestOctave(currentEx()));
+  UI.oct = parseInt($("pOct").value, 10);
+  refreshPhrase(); snap();
+  $("pStatus").textContent = currentEx().name + " in " + NAMES[parseInt($("pKey").value, 10)] +
+    (store.range ? "" : "  \u2014 measure your range to have the octave fitted to your voice");
+}
+$("pShuffle").addEventListener("click", shuffleDrill);
 $("pHear").addEventListener("click", () => runPhrase("hear"));
-$("pGo").addEventListener("click", () => runPhrase("hearSing"));
-$("pSingOnly").addEventListener("click", () => runPhrase("singOnly"));
+$("pGo").addEventListener("click", () => { if ($("pShuffleEach").checked) shuffleDrill(); runPhrase("hearSing"); });
+$("pSingOnly").addEventListener("click", () => { if ($("pShuffleEach").checked) shuffleDrill(); runPhrase("singOnly"); });
 $("pAbort").addEventListener("click", () => {
   clearJob(); Engine.stopRecording(); pLive = null; setBusy(false);
   $("pStatus").textContent = "Stopped."; renderSteps($("pSteps"), buildTargets(currentEx(), exRoot(), UI.tempo, 0), -1);
@@ -1948,7 +2004,7 @@ $("eNew").addEventListener("click", () => {
   if (needMic("eStatus")) return;
   const pool = earPool();
   const deg = pool[Math.floor(Math.random() * pool.length)];
-  const root = parseInt($("eKey").value, 10) + 48;
+  const root = earRootPc() + 48;
   earTarget = { deg, root, midi: root + deg };
   $("eTarget").textContent = DEGREE_LABEL[deg] || deg + " semitones up";
   $("eStatus").textContent = "Root played. Find the note in your head, then press Listen.";
@@ -1999,7 +2055,7 @@ $("bNew").addEventListener("click", () => {
   if (needMic("bStatus")) return;
   const pool = SCALES[$("bScale").value] || SCALES.minpent;
   const n = parseInt($("bLen").value, 10);
-  const root = parseInt($("bKey").value, 10) + 48;
+  const root = backRootPc() + 48;
   const deg = [];
   for (let i = 0; i < n; i++){
     let d, guard = 0;
@@ -2038,7 +2094,7 @@ $("bSing").addEventListener("click", () => {
     renderSteps($("bSteps"), backPhrase.targets, -1);
     if (res.ok){
       $("bStatus").textContent = res.score + "% of the notes inside " + UI.tol + " cents, average miss " + Math.round(res.meanAbs) + " cents.";
-      logAttempt("Sing back " + backPhrase.ex.deg.length + " notes", NAMES[parseInt($("bKey").value, 10)] + "3", res.score, res.meanAbs);
+      logAttempt("Sing back " + backPhrase.ex.deg.length + " notes", noteName(backPhrase.root), res.score, res.meanAbs);
     } else $("bStatus").textContent = res.reason;
   }, Math.max(0, (t + 4 * beat + backPhrase.total + 0.8 - Engine.now()) * 1000));
 });
@@ -2055,15 +2111,15 @@ function drawHoldLive(frames, target, total, label){
 $("hGo").addEventListener("click", () => {
   if (needMic("hStatus")) return;
   hTimers.forEach(clearTimeout); hTimers = [];
-  const target = parseInt($("hNote").value, 10);
+  const target = holdTarget();
   const total = parseFloat($("hSecs").value);
   $("hGo").disabled = true; $("hAbort").disabled = false;
   Engine.playNote(target, Engine.now() + 0.1, 1.5, 0.17);
-  $("hStatus").textContent = "Take the note\u2026";
+  $("hStatus").textContent = "Take the note\u2026 (" + noteName(target) + ")";
   hTimers.push(setTimeout(() => {
     const rec = Engine.startRecording();
     hLive = { target, total, t0: rec.t0 };
-    $("hStatus").textContent = "Hold it.";
+    $("hStatus").textContent = "Hold " + noteName(target) + ".";
   }, 1750));
   hTimers.push(setTimeout(() => {
     const rec = Engine.stopRecording();
